@@ -232,7 +232,7 @@ src_prepare() {
 	# readImage, readBuffer, ...) and added read()/write()/ClipboardItem
 	if [[ ${ELECTRON_SLOT} -ge 44 ]]; then
 		einfo "Fixing Clipboard API"
-		patch -p1 -i "${FILESDIR}/fix-clipboard-api.patch" || die
+		patch -p1 -i "${FILESDIR}/fix-clipboard-api-r1.patch" || die
 	else
 		einfo "Keeping old clipboard API (electron ${ELECTRON_SLOT})"
 	fi
