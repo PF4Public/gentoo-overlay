@@ -95,6 +95,15 @@ runs:
           fi
         '
 
+        # carried over from the old gentoo-docker-action image: the current
+        # pkgcheck runs NonsolvableDeps* as errors, unsolvable for any dep
+        # not stable on the scanned arches; the overlay only supports amd64/x86
+        docker exec -i gentoo bash -c 'mkdir -p /etc/pkgcheck && cat > /etc/pkgcheck/pkgcheck.conf' <<'EOF'
+        [DEFAULT]
+        arches = amd64,x86
+        keywords = -NonsolvableDepsInDev,-NonsolvableDepsInStable,-NonexistentDeps,-PkgMetadataXmlInvalidPkgRef,-NonexistentBlocker,-OldPackageName
+        EOF
+
         docker exec gentoo bash -c 'emerge --info | head -8'
 
     - name: Install build prerequisites
