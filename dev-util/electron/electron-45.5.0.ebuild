@@ -1043,6 +1043,24 @@ src_prepare() {
 		done
 		fi
 
+		# pruning.list is generated for ungoogled-chromium's own base
+		# (156.0.8078.79), not ours (156.0.8078.102): files chromium removed
+		# in between still appear in the list and make prune_binaries.py
+		# hard-fail, so when the two differ drop the absent entries first
+		if [[ ${UGC_PVR%%-*} != "${CHROMIUM_VERSION}" ]]; then
+			ebegin "Filtering pruning list to present files"
+			"${PYTHON}" -c '
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+p = pathlib.Path(sys.argv[2])
+lines = [x for x in p.read_text().splitlines() if x]
+present = [x for x in lines if (root / x).exists()]
+p.write_text("\n".join(present) + "\n")
+print("kept %d of %d pruning entries" % (len(present), len(lines)))
+' "${S}" "${ugc_pruning_list}"
+			eend $? || die
+		fi
+
 		ebegin "Pruning binaries"
 		"${UGC_WD}/utils/prune_binaries.py" -q . "${UGC_WD}/pruning.list"
 		eend $? || die
