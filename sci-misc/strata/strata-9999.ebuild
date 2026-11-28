@@ -503,13 +503,16 @@ EOF
 		# bundled nor OS or driver libraries. The toolkit's are allowed:
 		# RDEPEND (nvidia-cuda-toolkit) provides them and its lib dir is in
 		# the ldconfig cache
-		local allow_args=()
-		use cuda && allow_args=( --allow-lib libcublas.so.13 --allow-lib libcublasLt.so.13
+		# the engine also links the OpenMP runtime (libgomp, present with any
+		# GCC); allow it for every backend, the per-backend toolkit libs are
+		# appended below
+		local allow_args=( --allow-lib libgomp.so.1 )
+		use cuda && allow_args+=( --allow-lib libcublas.so.13 --allow-lib libcublasLt.so.13
 			--allow-lib libcudart.so.13 )
 		# the engine imports the ROCm HIP runtime and BLAS libraries; RDEPEND
 		# (hip, hipBLAS, hipBLASLt, rocBLAS) provides them and their lib dir is
 		# in the ldconfig cache
-		use hip && allow_args=( --allow-lib libamdhip64.so.7 --allow-lib libhipblas.so.3
+		use hip && allow_args+=( --allow-lib libamdhip64.so.7 --allow-lib libhipblas.so.3
 			--allow-lib libhipblaslt.so.1 --allow-lib librocblas.so.5 )
 
 		# the manifest (engine-component.json): strata hashes and verifies the
