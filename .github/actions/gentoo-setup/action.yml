@@ -109,9 +109,18 @@ runs:
     - name: Install build prerequisites
       shell: bash
       run: |
+        # TODO(upstream): drop dev-util/glib-utils once the tree is fixed.
+        # glib-2.88 no longer ships /usr/bin/glib-mkenums (the ebuild removes
+        # it, dev-util/glib-utils provides it) but glib-2.0.pc still
+        # advertises the glib_mkenums tool variable, and
+        # xdg-desktop-portal's meson build uses that variable without
+        # depending on glib-utils; meson validates the tool variable and
+        # fails configure with "contains erroneous value". Check the
+        # xdg-desktop-portal BDEPEND (or the glib ebuild) in the tree and
+        # remove this when it is fixed upstream.
         docker exec gentoo emerge --getbinpkg -v1 \
           dev-util/ccache app-portage/getuto dev-vcs/git app-arch/zstd \
-          sec-keys/openpgp-keys-gentoo-release
+          dev-util/glib-utils sec-keys/openpgp-keys-gentoo-release
 
     - name: GPG keys for the binhost
       shell: bash
