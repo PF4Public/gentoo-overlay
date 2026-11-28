@@ -7,6 +7,8 @@ on:
     # ebuild and dispatches this workflow (the build job at the bottom); the
     # paths filter keeps unrelated master pushes out (tag pushes ignore paths
     # filters)
+    # master pushes touching the package additionally run the full build and
+    # USE variants as a test (publish is tag-only)
     branches:
     - master
     paths:
@@ -22,7 +24,7 @@ on:
         type: boolean
         default: false
       version:
-        description: cromite version to warm the deps set for (blank means the newest ebuild)
+        description: Cromite version to build (blank means the newest ebuild); deps-only runs warm the deps set for it
         type: string
         default: ""
 
@@ -64,8 +66,7 @@ env:
 jobs:
   resolve:
     if: >-
-      github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      github.repository == 'PF4Public/gentoo-overlay'
     runs-on: ubuntu-latest
     outputs:
       pv: ${{ steps.env.outputs.pv }}
@@ -87,7 +88,6 @@ jobs:
         id: env
         env:
           TAG: ${{ github.ref_name }}
-          DEPS_ONLY: ${{ github.event.inputs.deps-only }}
           VERSION: ${{ github.event.inputs.version }}
         run: |
           set -euo pipefail
@@ -95,8 +95,8 @@ jobs:
           pv="${TAG#*/}"
           ebuild="www-client/cromite/cromite-${pv}.ebuild"
           if [[ ! -f "$ebuild" ]]; then
-            if [[ "$TAG" == "master" && "$DEPS_ONLY" == "true" ]]; then
-              # deps-only dispatch without a tag: the given version, or the
+            if [[ "$TAG" == "master" ]]; then
+              # tagless run (master push or dispatch): the given version, or the
               # newest released ebuild
               pv="${VERSION:-$(ls -1 www-client/cromite/cromite-*.ebuild | grep -v "9999" \
                 | sed 's|.*/cromite-||; s|\.ebuild$||' | sort -V | tail -1)}"
@@ -107,7 +107,7 @@ jobs:
               fi
               echo "no tag, using version: ${pv}"
             else
-              echo "::error::no ebuild found at ${ebuild} (a tagless dispatch needs the deps-only input)"
+              echo "::error::no ebuild found at ${ebuild}"
               exit 1
             fi
           fi
@@ -479,8 +479,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -537,8 +536,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -595,8 +593,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -654,8 +651,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -713,8 +709,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -772,8 +767,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -831,8 +825,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -890,8 +883,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -949,8 +941,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -1008,8 +999,7 @@ jobs:
     needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -1068,7 +1058,7 @@ jobs:
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      !(github.event_name == 'push' && github.ref == 'refs/heads/master')
+      github.ref != 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
