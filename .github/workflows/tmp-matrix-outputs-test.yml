@@ -4,6 +4,7 @@ on:
 
 jobs:
   check:
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +25,7 @@ jobs:
         if: ${{ matrix.date == '20261121' }}
         run: exit 1
   read:
+    runs-on: ubuntu-latest
     needs: check
     if: always()
     steps:
