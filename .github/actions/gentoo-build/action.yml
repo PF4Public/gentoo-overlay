@@ -37,6 +37,9 @@ inputs:
   accept-keywords:
     description: package.accept_keywords lines to write in the container (see gentoo-setup)
     required: false
+  build-args:
+    description: extra docker build args for gentoo-setup (see there)
+    required: false
 
 outputs:
   status:
@@ -55,6 +58,7 @@ runs:
       uses: ./.github/actions/gentoo-setup
       with:
         accept-keywords: ${{ inputs.accept-keywords }}
+        build-args: ${{ inputs.build-args }}
 
     - name: Apply USE flags
       shell: bash

@@ -1,12 +1,26 @@
 name: ci-image-check
 
-# Validates candidate base-image dates against the live binhost: each
+# Validates candidate base-image dates against the live binhost. Each
 # candidate builds the real build image (pinned stage3 + portage tree) and
-# resolves the dependency graph of the newest ungoogled-chromium, cromite and
-# electron ebuilds through emerge --pretend. Runs weekly (Monday 06:00 UTC)
-# and on demand; the pin job then pins the newest passing portage date into
-# gentoo-setup/Dockerfile, so the pin tracks the tree without a broken
-# tree/binhost combination ever reaching the package workflows.
+# then does exactly what the release workflows' build-1 does before it
+# compiles anything: install the dependency set of the newest
+# ungoogled-chromium, cromite and electron ebuilds through a real emerge
+# (this writes the autounmasks a build needs and fails on cyclic or
+# missing-binhost-forced source builds), followed by a plain emerge
+# --pretend of the three target atoms. Runs weekly (Monday 06:00 UTC) and on
+# demand; the pin job then pins the newest passing portage date into
+# gentoo-setup/Dockerfile (forward normally, one step back when the current
+# pin itself fails validation), so a broken tree/binhost combination never
+# reaches the package workflows.
+#
+# Notes:
+# - --pretend cannot be used for the dependency phase: portage does not
+#   persist autounmask writes in pretend mode, so a pretend-only check fails
+#   on legitimate unmask requirements that a real build handles.
+# - package.accept_keywords uses explicit ~amd64 for the tested packages:
+#   the "*" keyword only means *stable*, not arch keywords.
+# - targets are resolved with their default USE (the release workflows
+#   override USE per matrix entry; this check validates tree/binhost health)
 
 on:
   workflow_dispatch:
@@ -15,22 +29,21 @@ on:
         description: >-
           portage date tags to check, comma-separated, newest first (e.g.
           20261129,20261128,20261121); leave empty to check the newest,
-          -7d and -14d
-        required: false
-        default: ""
-      stage3-tag:
-        description: >-
-          stage3 tag for all candidates (e.g. amd64-openrc-20261123); leave
-          empty to use the newest amd64-openrc date tag
+          -7d and -14d (the current pin is always included)
         required: false
         default: ""
       smoke:
         description: >-
-          resolve-only checks the dependency graph; full-build additionally
+          resolve-only checks the dependency phase; full-build additionally
           builds the newest ungoogled-chromium ebuild (~6h)
         type: choice
         options: [resolve-only, full-build]
         default: resolve-only
+      smoke-date:
+        description: >-
+          portage date for the full-build smoke (default: the current pin)
+        required: false
+        default: ""
       pin:
         description: pin the newest passing portage date into the Dockerfile
         type: checkbox
@@ -47,7 +60,7 @@ env:
   # keyword superset of the three packages' release workflows
   ACCEPT_KEYWORDS_LIST: |
     www-client/ungoogled-chromium ~amd64
-    www-client/cromite *
+    www-client/cromite ~amd64
     dev-util/electron ~amd64
     llvm-core/* ~amd64
     llvm-runtimes/* ~amd64
@@ -65,12 +78,14 @@ jobs:
     outputs:
       dates: ${{ steps.candidates.outputs.dates }}
       stage3: ${{ steps.candidates.outputs.stage3 }}
+      portage-pin: ${{ steps.candidates.outputs.portage-pin }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
       - name: Pick candidate tags
         id: candidates
         env:
           DATES_INPUT: ${{ github.event.inputs.portage-dates }}
-          STAGE3_INPUT: ${{ github.event.inputs.stage3-tag }}
         run: |
           set -euo pipefail
           hub_token() {
@@ -90,16 +105,15 @@ jobs:
             [[ "$code" == "200" ]]
           }
 
-          # stage3: the given tag, or the newest amd64-openrc date tag
-          if [[ -n "$STAGE3_INPUT" ]]; then
-            stage3="$STAGE3_INPUT"
-            hub_exists gentoo/stage3 "$stage3" || { echo "::error::gentoo/stage3:${stage3} does not exist"; exit 1; }
-          else
-            stage3=$(hub_tags gentoo/stage3 '^amd64-openrc-[0-9]{8}$' | head -1)
-            [[ -n "$stage3" ]] || { echo "::error::no dated amd64-openrc stage3 tag found"; exit 1; }
-          fi
+          # the pinned tags from the Dockerfile: every candidate builds on the
+          # pinned stage3, and the current pin is always a candidate (so the
+          # pin job can tell a broken pin from a merely older one)
+          cur_p=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' .github/actions/gentoo-setup/Dockerfile | head -1)
+          cur_s=$(sed -nE 's/^ARG STAGE3_TAG=amd64-openrc-([0-9]{8}).*$/\1/p' .github/actions/gentoo-setup/Dockerfile | head -1)
+          [[ -n "$cur_p" && -n "$cur_s" ]] || { echo "::error::cannot read the current pin from the Dockerfile"; exit 1; }
+          hub_exists gentoo/portage "$cur_p" || { echo "::error::pinned gentoo/portage:${cur_p} no longer exists"; exit 1; }
+          stage3="amd64-openrc-${cur_s}"
 
-          # portage: the given dates, or the newest, -7d and -14d (existing tags)
           if [[ -n "$DATES_INPUT" ]]; then
             IFS=',' read -r -a arr <<< "$DATES_INPUT"
             for d in "${arr[@]}"; do
@@ -120,14 +134,18 @@ jobs:
                 d=$(date -d "$d -1 day" +%Y%m%d)
               done
               hub_exists gentoo/portage "$d" || { echo "::error::no gentoo/portage tag near ${d}"; exit 1; }
-              [[ " ${dates[*]} " == *" $d "* ]] || dates+=("$d")
+              dates+=("$d")
             done
           fi
+          # the current pin is always checked, and the list is deduped +
+          # ordered newest first
+          mapfile -t final < <(printf '%s\n' "${dates[@]}" "$cur_p" | sort -r -u)
 
-          echo "stage3: ${stage3}"
-          echo "portage candidates: ${dates[*]}"
+          echo "stage3: ${stage3} (pinned)"
+          echo "portage candidates: ${final[*]} (pin: ${cur_p})"
           echo "stage3=${stage3}" >> "$GITHUB_OUTPUT"
-          echo "dates=$(printf '%s\n' "${dates[@]}" | jq -R . | jq -s -c .)" >> "$GITHUB_OUTPUT"
+          echo "portage-pin=${cur_p}" >> "$GITHUB_OUTPUT"
+          echo "dates=$(printf '%s\n' "${final[@]}" | jq -R . | jq -s -c .)" >> "$GITHUB_OUTPUT"
 
   resolve:
     if: github.repository == 'PF4Public/gentoo-overlay'
@@ -184,31 +202,70 @@ jobs:
           build-args: >-
             --build-arg PORTAGE_TAG=${{ matrix.portage }}
             --build-arg STAGE3_TAG=${{ needs.prep.outputs.stage3 }}
-      - name: Resolve dependencies (pretend)
+      - name: Install dependencies (like build-1)
         shell: bash
         run: |
           set -uo pipefail
+          # the release workflows' build-1 runs exactly this (real mode, so
+          # the autounmasks a build needs are written and persisted); it
+          # fails on cyclic deps and on binhost gaps that force unresolvable
+          # source builds
           rc=0
-          for atom in \
-            "${{ needs.resolve.outputs.ugc-atom }}" \
-            "${{ needs.resolve.outputs.cromite-atom }}" \
-            "${{ needs.resolve.outputs.electron-atom }}"; do
-            f="pretend-${atom##*/}.log"
-            echo "=== emerge --pretend ${atom}"
-            rc_step=0
-            docker exec gentoo \
-              emerge --getbinpkg --pretend --autounmask --autounmask-write --autounmask-continue -v1 \
-              "${atom}" 2>&1 | tee "$f" || rc_step=${PIPESTATUS[0]}
-            if [[ $rc_step -ne 0 ]]; then
-              echo "::error::dependency resolution failed for ${atom}"
-              rc=1
-            else
-              echo "resolves: ${atom}"
-            fi
-          done
-          exit "$rc"
-      - name: Full build (smoke)
-        if: github.event.inputs.smoke == 'full-build'
+          docker exec gentoo \
+            emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
+            ${{ needs.resolve.outputs.ugc-atom }} \
+            ${{ needs.resolve.outputs.cromite-atom }} \
+            ${{ needs.resolve.outputs.electron-atom }} 2>&1 | tee deps.log || rc=${PIPESTATUS[0]}
+          if [[ $rc -ne 0 ]]; then
+            echo "::error::dependency phase failed (rc=${rc})"
+            tail -100 deps.log
+            exit 1
+          fi
+          echo "dependency phase complete"
+      - name: Resolve targets (pretend)
+        shell: bash
+        run: |
+          set -uo pipefail
+          # the deps are installed and the unmask config is written, so a
+          # plain pretend of the target atoms must now resolve
+          rc=0
+          docker exec gentoo \
+            emerge --getbinpkg --pretend -v1 \
+            ${{ needs.resolve.outputs.ugc-atom }} \
+            ${{ needs.resolve.outputs.cromite-atom }} \
+            ${{ needs.resolve.outputs.electron-atom }} 2>&1 | tee pretend.log || rc=${PIPESTATUS[0]}
+          if [[ $rc -ne 0 ]]; then
+            echo "::error::targets do not resolve (rc=${rc})"
+            tail -80 pretend.log
+            exit 1
+          fi
+          echo "all three targets resolve"
+
+  smoke-build:
+    needs: [prep, resolve]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      github.event.inputs.smoke == 'full-build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 420
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Free space
+        uses: ./.github/actions/free-space
+      - name: Pick smoke date
+        id: date
+        env:
+          SMOKE_INPUT: ${{ github.event.inputs.smoke-date }}
+          STAGE3: ${{ needs.prep.outputs.stage3 }}
+          PIN: ${{ needs.prep.outputs.portage-pin }}
+        run: |
+          set -euo pipefail
+          d="${SMOKE_INPUT:-$PIN}"
+          [[ "$d" =~ ^[0-9]{8}$ ]] || { echo "::error::invalid smoke date: '${d}'"; exit 1; }
+          echo "smoke build on portage ${d} + stage3 ${STAGE3}"
+          echo "build-args=--build-arg PORTAGE_TAG=${d} --build-arg STAGE3_TAG=${STAGE3}" >> "$GITHUB_OUTPUT"
+      - name: Full build
         id: gentoo-build
         uses: ./.github/actions/gentoo-build
         with:
@@ -220,8 +277,8 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           job: 1
           accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+          build-args: ${{ steps.date.outputs.build-args }}
       - name: Check build status
-        if: github.event.inputs.smoke == 'full-build'
         shell: bash
         run: |
           case "${{ steps.gentoo-build.outputs.status }}" in
@@ -249,15 +306,17 @@ jobs:
           CANDIDATES: ${{ needs.prep.outputs.dates }}
         run: |
           set -euo pipefail
+          f=.github/actions/gentoo-setup/Dockerfile
+          cur=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' "$f" | head -1)
+
           # the matrix job names are check-portage-<date>
           mapfile -t passed < <(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
             --jq '.jobs[] | select(.name | startswith("check-portage-")) | select(.conclusion == "success") | .name' \
             | sed 's/^check-portage-//')
-          if [[ ${#passed[@]} -eq 0 ]]; then
-            echo "::error::no candidate passed, keeping the current pin"
-            exit 1
-          fi
-          # candidates are ordered newest first; the newest passing one wins
+          # candidates are ordered newest first; the newest passing one wins.
+          # the current pin is always a candidate, so a winner below the pin
+          # means the pin itself failed validation (step back), while a
+          # winner above it is a forward move
           winner=""
           for d in $(jq -r . <<< "$CANDIDATES"); do
             if [[ " ${passed[*]} " == *" $d "* ]]; then
@@ -265,45 +324,41 @@ jobs:
               break
             fi
           done
-          [[ -n "$winner" ]] || { echo "::error::passed jobs do not match the candidates"; exit 1; }
-          echo "newest passing date: ${winner}"
+          [[ -n "$winner" ]] || { echo "::error::no candidate passed, keeping the current pin"; exit 1; }
+          if (( winner > cur )); then
+            dir=forward
+          elif (( winner == cur )); then
+            echo "current pin ${cur} is the newest passing date, nothing to do"
+            exit 0
+          else
+            dir=stepback
+          fi
+          echo "pin ${cur} -> ${winner} (${dir})"
           echo "winner=${winner}" >> "$GITHUB_OUTPUT"
+          echo "dir=${dir}" >> "$GITHUB_OUTPUT"
       - name: Pin the winner into the Dockerfile
         if: steps.winner.outputs.winner != ''
         env:
           GH_TOKEN: ${{ github.token }}
           WINNER: ${{ steps.winner.outputs.winner }}
-          STAGE3: ${{ needs.prep.outputs.stage3 }}
+          DIR: ${{ steps.winner.outputs.dir }}
         run: |
           set -euo pipefail
           f=.github/actions/gentoo-setup/Dockerfile
-          cur_p=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' "$f" | head -1)
-          cur_s=$(sed -nE 's/^ARG STAGE3_TAG=amd64-openrc-([0-9]{8}).*$/\1/p' "$f" | head -1)
-          new_s="${STAGE3##*-}"
-
-          # forward only: the pin never moves backwards (a downgrade is a
-          # deliberate hand edit of the Dockerfile)
-          if [[ "$WINNER" -le "$cur_p" && "$new_s" -le "$cur_s" ]]; then
-            echo "current pin (portage ${cur_p}, stage3 ${cur_s}) is already up to date, nothing to do"
-            exit 0
-          fi
-          if [[ "$WINNER" -gt "$cur_p" ]]; then
-            sed -i "s/^ARG PORTAGE_TAG=.*$/ARG PORTAGE_TAG=${WINNER}/" "$f"
-          else
-            echo "portage ${WINNER} is not newer than the pinned ${cur_p}, keeping it"
-          fi
-          if [[ "$new_s" -gt "$cur_s" ]]; then
-            sed -i "s/^ARG STAGE3_TAG=.*$/ARG STAGE3_TAG=${STAGE3}/" "$f"
-          else
-            echo "stage3 ${new_s} is not newer than the pinned ${cur_s}, keeping it"
-          fi
-          git diff --exit-code "$f" && { echo "no change after all, nothing to commit"; exit 0; }
+          sed -i "s/^ARG PORTAGE_TAG=.*$/ARG PORTAGE_TAG=${WINNER}/" "$f"
+          git diff --exit-code "$f" && { echo "no change, nothing to commit"; exit 0; }
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$f"
-          msg="ci-image-check run https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} validated gentoo/portage:${WINNER} and gentoo/stage3:${STAGE3} against the binhost (newest passing candidates)."
-          git commit -m "ci: bump image pin" -m "$msg"
+          title="ci: bump image pin"
+          reason="newest passing candidate"
+          if [[ "$DIR" == "stepback" ]]; then
+            title="ci: step back image pin"
+            reason="the previous pin failed validation in this run"
+          fi
+          msg="ci-image-check run https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} pinned gentoo/portage:${WINNER} (${reason})."
+          git commit -m "$title" -m "$msg"
           git push origin HEAD:master || {
             git pull --rebase origin master
             git push origin HEAD:master
