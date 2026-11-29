@@ -77,6 +77,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       dates: ${{ steps.candidates.outputs.dates }}
+      dates-plain: ${{ steps.candidates.outputs.dates-plain }}
       stage3: ${{ steps.candidates.outputs.stage3 }}
       portage-pin: ${{ steps.candidates.outputs.portage-pin }}
     steps:
@@ -146,6 +147,7 @@ jobs:
           echo "stage3=${stage3}" >> "$GITHUB_OUTPUT"
           echo "portage-pin=${cur_p}" >> "$GITHUB_OUTPUT"
           echo "dates=$(printf '%s\n' "${final[@]}" | jq -R . | jq -s -c .)" >> "$GITHUB_OUTPUT"
+          echo "dates-plain=${final[*]}" >> "$GITHUB_OUTPUT"
 
   resolve:
     if: github.repository == 'PF4Public/gentoo-overlay'
@@ -316,11 +318,13 @@ jobs:
         id: winner
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATES: ${{ needs.prep.outputs.dates }}
+          CANDIDATES: ${{ needs.prep.outputs.dates-plain }}
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           f=.github/actions/gentoo-setup/Dockerfile
           cur=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' "$f" | head -1)
+          read -r -a cands <<< "$CANDIDATES"
+          [[ ${#cands[@]} -gt 0 ]] || { echo "::error::no candidates: '${CANDIDATES}'"; exit 1; }
 
           # the matrix job names are check-portage-<date>. The /jobs
           # endpoint can lag a few seconds behind the job completions that
@@ -328,23 +332,31 @@ jobs:
           # the data settles
           passed=()
           for attempt in $(seq 8); do
-            raw=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name | startswith("check-portage-")) | "\(.name) \(.conclusion // "null")"' 2>/dev/null) || raw=""
+            if ! raw=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name | startswith("check-portage-")) | "\(.name) \(.conclusion // "null")"' 2>&1); then
+              echo "::warning::gh api failed (attempt ${attempt}): ${raw}"
+              raw=""
+            fi
             echo "attempt ${attempt}: $(echo "$raw" | tr '\n' '; ')"
             mapfile -t passed < <(echo "$raw" | awk '$2 == "success" {print $1}' | sed 's/^check-portage-//')
             [[ ${#passed[@]} -gt 0 ]] && break
             sleep 30
           done
+          echo "candidates=(${cands[*]}) passed=(${passed[*]})"
+          [[ ${#passed[@]} -gt 0 ]] || { echo "::error::no candidate passed, keeping the current pin"; exit 1; }
+
           # candidates are ordered newest first; the newest passing one wins.
           # the current pin is always a candidate, so a winner below the pin
           # means the pin itself failed validation (step back), while a
           # winner above it is a forward move
           winner=""
-          for d in $(jq -r . <<< "$CANDIDATES"); do
-            if [[ " ${passed[*]} " == *" $d "* ]]; then
-              winner="$d"
-              break
-            fi
+          for d in "${cands[@]}"; do
+            for p in "${passed[@]}"; do
+              if [[ "$d" == "$p" ]]; then
+                winner="$d"
+                break 2
+              fi
+            done
           done
           [[ -n "$winner" ]] || { echo "::error::no candidate passed, keeping the current pin"; exit 1; }
           if (( winner > cur )); then
