@@ -16,7 +16,7 @@
 # the ARGs must sit before the first FROM (global scope) to be visible in
 # both FROM lines and overridable via --build-arg
 # name the portage image (date = the tree cut date)
-ARG PORTAGE_TAG=20261128
+ARG PORTAGE_TAG=20261129
 # the stage3 base (openrc, not the systemd variant)
 ARG STAGE3_TAG=amd64-openrc-20261123
 FROM gentoo/portage:${PORTAGE_TAG} AS portage
