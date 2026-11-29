@@ -1,0 +1,34 @@
+name: tmp-matrix-outputs-test
+on:
+  workflow_dispatch: {}
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        date: ["20261129", "20261128", "20261121"]
+    outputs:
+      result: ${{ steps.verdict.outputs.result }}
+    steps:
+      - name: Verdict
+        id: verdict
+        run: |
+          set -euo pipefail
+          case "${{ matrix.date }}" in
+            20261128) echo "result=fail" >> "$GITHUB_OUTPUT" ;;
+            *) echo "result=pass" >> "$GITHUB_OUTPUT" ;;
+          esac
+      # 20261121 hard-fails without setting the output (infra failure case)
+      - name: Hard fail
+        if: ${{ matrix.date == '20261121' }}
+        run: exit 1
+  read:
+    needs: check
+    if: always()
+    steps:
+      - name: Dump
+        run: |
+          set -x
+          echo "needs.check.result=${{ needs.check.result }}"
+          echo "outputs=${{ needs.check.outputs.result }}"
