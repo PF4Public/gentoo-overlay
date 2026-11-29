@@ -206,40 +206,53 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          # the release workflows' build-1 runs exactly this (real mode, so
-          # the autounmasks a build needs are written and persisted); it
-          # fails on cyclic deps and on binhost gaps that force unresolvable
-          # source builds
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.ugc-atom }} \
-            ${{ needs.resolve.outputs.cromite-atom }} \
-            ${{ needs.resolve.outputs.electron-atom }} 2>&1 | tee deps.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "::error::dependency phase failed (rc=${rc})"
-            tail -100 deps.log
-            exit 1
-          fi
-          echo "dependency phase complete"
+          # the release workflows' build-1 runs exactly this, one atom per
+          # build job (real mode, so the autounmasks a build needs are
+          # written and persisted); it fails on cyclic deps and on binhost
+          # gaps that force unresolvable source builds. The atoms must not
+          # be combined: ugc and cromite block each other, and a union
+          # graph distorts the USE resolution of shared deps
+          atoms=("${{ needs.resolve.outputs.ugc-atom }}" \
+                 "${{ needs.resolve.outputs.cromite-atom }}" \
+                 "${{ needs.resolve.outputs.electron-atom }}")
+          for atom in "${atoms[@]}"; do
+            f="deps-${atom##*/}.log"
+            rc=0
+            docker exec gentoo \
+              emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
+              "$atom" 2>&1 | tee "$f" || rc=${PIPESTATUS[0]}
+            if [[ $rc -ne 0 ]]; then
+              echo "::error::dependency phase failed for ${atom} (rc=${rc})"
+              tail -100 "$f"
+              exit 1
+            fi
+            echo "deps installed: ${atom}"
+          done
       - name: Resolve targets (pretend)
         shell: bash
         run: |
           set -uo pipefail
           # the deps are installed and the unmask config is written, so a
-          # plain pretend of the target atoms must now resolve
+          # plain pretend of each target atom must now resolve; again one
+          # atom per emerge (ugc and cromite cannot share a merge set)
+          atoms=("${{ needs.resolve.outputs.ugc-atom }}" \
+                 "${{ needs.resolve.outputs.cromite-atom }}" \
+                 "${{ needs.resolve.outputs.electron-atom }}")
           rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --pretend -v1 \
-            ${{ needs.resolve.outputs.ugc-atom }} \
-            ${{ needs.resolve.outputs.cromite-atom }} \
-            ${{ needs.resolve.outputs.electron-atom }} 2>&1 | tee pretend.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "::error::targets do not resolve (rc=${rc})"
-            tail -80 pretend.log
-            exit 1
-          fi
-          echo "all three targets resolve"
+          for atom in "${atoms[@]}"; do
+            f="pretend-${atom##*/}.log"
+            rc_step=0
+            docker exec gentoo \
+              emerge --getbinpkg --pretend -v1 "$atom" 2>&1 | tee "$f" || rc_step=${PIPESTATUS[0]}
+            if [[ $rc_step -ne 0 ]]; then
+              echo "::error::${atom} does not resolve (rc=${rc_step})"
+              tail -60 "$f"
+              rc=1
+            else
+              echo "resolves: ${atom}"
+            fi
+          done
+          exit "$rc"
 
   smoke-build:
     needs: [prep, resolve]
