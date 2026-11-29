@@ -13,12 +13,13 @@
 # dates against the binhost (weekly, and on demand) and pins the newest
 # working one here.
 
+# the ARGs must sit before the first FROM (global scope) to be visible in
+# both FROM lines and overridable via --build-arg
 # name the portage image (date = the tree cut date)
 ARG PORTAGE_TAG=20261128
-FROM gentoo/portage:${PORTAGE_TAG} AS portage
-
-# based on the stage3 image (openrc, not the systemd variant)
+# the stage3 base (openrc, not the systemd variant)
 ARG STAGE3_TAG=amd64-openrc-20261123
+FROM gentoo/portage:${PORTAGE_TAG} AS portage
 FROM gentoo/stage3:${STAGE3_TAG}
 
 # copy the entire portage volume in
