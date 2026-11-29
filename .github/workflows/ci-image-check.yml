@@ -322,10 +322,19 @@ jobs:
           f=.github/actions/gentoo-setup/Dockerfile
           cur=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' "$f" | head -1)
 
-          # the matrix job names are check-portage-<date>
-          mapfile -t passed < <(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name | startswith("check-portage-")) | select(.conclusion == "success") | .name' \
-            | sed 's/^check-portage-//')
+          # the matrix job names are check-portage-<date>. The /jobs
+          # endpoint can lag a few seconds behind the job completions that
+          # gated this job (conclusions momentarily null), so retry until
+          # the data settles
+          passed=()
+          for attempt in $(seq 8); do
+            raw=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name | startswith("check-portage-")) | "\(.name) \(.conclusion // "null")"' 2>/dev/null) || raw=""
+            echo "attempt ${attempt}: $(echo "$raw" | tr '\n' '; ')"
+            mapfile -t passed < <(echo "$raw" | awk '$2 == "success" {print $1}' | sed 's/^check-portage-//')
+            [[ ${#passed[@]} -gt 0 ]] && break
+            sleep 30
+          done
           # candidates are ordered newest first; the newest passing one wins.
           # the current pin is always a candidate, so a winner below the pin
           # means the pin itself failed validation (step back), while a
