@@ -14,6 +14,10 @@ name: ci-image-check
 # reaches the package workflows.
 #
 # Notes:
+# - a candidate that fails validation does not fail the run: each leg
+#   soft-fails and uploads its verdict as a ci-check-<date> artifact, and
+#   the run is red only when the mechanism itself fails (prep, a lost
+#   verdict, or no candidate passing at all).
 # - --pretend cannot be used for the dependency phase: portage does not
 #   persist autounmask writes in pretend mode, so a pretend-only check fails
 #   on legitimate unmask requirements that a real build handles.
@@ -210,10 +214,11 @@ jobs:
           set -uo pipefail
           # the release workflows' build-1 runs exactly this, one atom per
           # build job (real mode, so the autounmasks a build needs are
-          # written and persisted); it fails on cyclic deps and on binhost
-          # gaps that force unresolvable source builds. The atoms must not
-          # be combined: ugc and cromite block each other, and a union
-          # graph distorts the USE resolution of shared deps
+          # written and persisted); a failure is recorded as a fail verdict
+          # (cyclic deps, binhost gaps that force unresolvable source
+          # builds) and the remaining atoms are still checked. The atoms
+          # must not be combined: ugc and cromite block each other, and a
+          # union graph distorts the USE resolution of shared deps
           atoms=("${{ needs.resolve.outputs.ugc-atom }}" \
                  "${{ needs.resolve.outputs.cromite-atom }}" \
                  "${{ needs.resolve.outputs.electron-atom }}")
@@ -226,9 +231,10 @@ jobs:
             if [[ $rc -ne 0 ]]; then
               echo "::error::dependency phase failed for ${atom} (rc=${rc})"
               tail -100 "$f"
-              exit 1
+              echo fail > .verdict
+            else
+              echo "deps installed: ${atom}"
             fi
-            echo "deps installed: ${atom}"
           done
       - name: Resolve targets (pretend)
         shell: bash
@@ -240,7 +246,6 @@ jobs:
           atoms=("${{ needs.resolve.outputs.ugc-atom }}" \
                  "${{ needs.resolve.outputs.cromite-atom }}" \
                  "${{ needs.resolve.outputs.electron-atom }}")
-          rc=0
           for atom in "${atoms[@]}"; do
             f="pretend-${atom##*/}.log"
             rc_step=0
@@ -249,12 +254,33 @@ jobs:
             if [[ $rc_step -ne 0 ]]; then
               echo "::error::${atom} does not resolve (rc=${rc_step})"
               tail -60 "$f"
-              rc=1
+              echo fail > .verdict
             else
               echo "resolves: ${atom}"
             fi
           done
-          exit "$rc"
+          # only a fully passing check records pass; any earlier failure
+          # already left a fail verdict
+          [ -f .verdict ] || echo pass > .verdict
+          echo "verdict: $(cat .verdict)"
+
+      - name: Record verdict
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          # a crash or cancellation before the check recorded a verdict
+          # means this date is not validated
+          [ -f .verdict ] || { echo "no verdict recorded, recording fail"; echo fail > .verdict; }
+          cp .verdict result.txt
+          cat result.txt
+
+      - name: Upload verdict
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-check-${{ matrix.portage }}
+          path: result.txt
 
   smoke-build:
     needs: [prep, resolve]
@@ -306,7 +332,8 @@ jobs:
     needs: [prep, check]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      (github.event_name == 'schedule' || github.event.inputs.pin == 'true')
+      (github.event_name == 'schedule' || github.event.inputs.pin == 'true') &&
+      needs.prep.result == 'success' && needs.check.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -314,10 +341,16 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Collect verdicts
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ci-check-*
+          merge-multiple: false
       - name: Find the newest passing portage date
         id: winner
         env:
-          GH_TOKEN: ${{ github.token }}
           CANDIDATES: ${{ needs.prep.outputs.dates-plain }}
         run: |
           set -euxo pipefail
@@ -326,21 +359,19 @@ jobs:
           read -r -a cands <<< "$CANDIDATES"
           [[ ${#cands[@]} -gt 0 ]] || { echo "::error::no candidates: '${CANDIDATES}'"; exit 1; }
 
-          # the matrix job names are check-portage-<date>. The /jobs
-          # endpoint can lag a few seconds behind the job completions that
-          # gated this job (conclusions momentarily null), so retry until
-          # the data settles
+          # every check leg uploaded its verdict as the ci-check-<date>
+          # artifact; a missing verdict means the leg was cancelled or lost
           passed=()
-          for attempt in $(seq 8); do
-            if ! raw=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name | startswith("check-portage-")) | "\(.name) \(.conclusion // "null")"' 2>&1); then
-              echo "::warning::gh api failed (attempt ${attempt}): ${raw}"
-              raw=""
+          for d in "${cands[@]}"; do
+            vfile="ci-check-${d}/result.txt"
+            [[ -f "$vfile" ]] || vfile="result.txt"  # single-candidate runs extract to the path directly
+            if [[ ! -f "$vfile" ]]; then
+              echo "::error::no verdict for ${d} (leg cancelled?)"
+              exit 1
             fi
-            echo "attempt ${attempt}: $(echo "$raw" | tr '\n' '; ')"
-            mapfile -t passed < <(echo "$raw" | awk '$2 == "success" {print $1}' | sed 's/^check-portage-//')
-            [[ ${#passed[@]} -gt 0 ]] && break
-            sleep 30
+            v=$(cat "$vfile")
+            echo "candidate ${d}: ${v}"
+            [[ "$v" == "pass" ]] && passed+=("$d")
           done
           echo "candidates=(${cands[*]}) passed=(${passed[*]})"
           [[ ${#passed[@]} -gt 0 ]] || { echo "::error::no candidate passed, keeping the current pin"; exit 1; }
