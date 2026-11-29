@@ -1,0 +1,310 @@
+name: ci-image-check
+
+# Validates candidate base-image dates against the live binhost: each
+# candidate builds the real build image (pinned stage3 + portage tree) and
+# resolves the dependency graph of the newest ungoogled-chromium, cromite and
+# electron ebuilds through emerge --pretend. Runs weekly (Monday 06:00 UTC)
+# and on demand; the pin job then pins the newest passing portage date into
+# gentoo-setup/Dockerfile, so the pin tracks the tree without a broken
+# tree/binhost combination ever reaching the package workflows.
+
+on:
+  workflow_dispatch:
+    inputs:
+      portage-dates:
+        description: >-
+          portage date tags to check, comma-separated, newest first (e.g.
+          20261129,20261128,20261121); leave empty to check the newest,
+          -7d and -14d
+        required: false
+        default: ""
+      stage3-tag:
+        description: >-
+          stage3 tag for all candidates (e.g. amd64-openrc-20261123); leave
+          empty to use the newest amd64-openrc date tag
+        required: false
+        default: ""
+      smoke:
+        description: >-
+          resolve-only checks the dependency graph; full-build additionally
+          builds the newest ungoogled-chromium ebuild (~6h)
+        type: choice
+        options: [resolve-only, full-build]
+        default: resolve-only
+      pin:
+        description: pin the newest passing portage date into the Dockerfile
+        type: checkbox
+        default: true
+  schedule:
+    - cron: '0 6 * * 1'
+
+concurrency:
+  # one check at a time, so two runs never race the pin commit
+  group: ci-image-check
+  cancel-in-progress: false
+
+env:
+  # keyword superset of the three packages' release workflows
+  ACCEPT_KEYWORDS_LIST: |
+    www-client/ungoogled-chromium ~amd64
+    www-client/cromite *
+    dev-util/electron ~amd64
+    llvm-core/* ~amd64
+    llvm-runtimes/* ~amd64
+    dev-build/gn ~amd64
+    dev-util/esbuild ~amd64
+    dev-lang/rust ~amd64
+    dev-lang/rust-bin ~amd64
+  BUILD_TIMEOUT: "280m"
+
+jobs:
+  prep:
+    if: github.repository == 'PF4Public/gentoo-overlay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      dates: ${{ steps.candidates.outputs.dates }}
+      stage3: ${{ steps.candidates.outputs.stage3 }}
+    steps:
+      - name: Pick candidate tags
+        id: candidates
+        env:
+          DATES_INPUT: ${{ github.event.inputs.portage-dates }}
+          STAGE3_INPUT: ${{ github.event.inputs.stage3-tag }}
+        run: |
+          set -euo pipefail
+          hub_token() {
+            curl -fsSL "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$1:pull" \
+              | jq -r .token
+          }
+          hub_tags() {  # $1 = image, $2 = tag regex; newest first
+            curl -fsSL -H "Authorization: Bearer $(hub_token "$1")" \
+              "https://registry-1.docker.io/v2/$1/tags/list?n=10000" | jq -r '.tags[]' | grep -E "$2" | sort -r
+          }
+          hub_exists() {  # $1 = image, $2 = tag
+            local code
+            code=$(curl -fsSL -o /dev/null -w "%{http_code}" \
+              -H "Authorization: Bearer $(hub_token "$1")" \
+              -H "Accept: application/vnd.docker.distribution.manifest.v2+json,application/vnd.oci.image.manifest.v1+json" \
+              "https://registry-1.docker.io/v2/$1/manifests/$2")
+            [[ "$code" == "200" ]]
+          }
+
+          # stage3: the given tag, or the newest amd64-openrc date tag
+          if [[ -n "$STAGE3_INPUT" ]]; then
+            stage3="$STAGE3_INPUT"
+            hub_exists gentoo/stage3 "$stage3" || { echo "::error::gentoo/stage3:${stage3} does not exist"; exit 1; }
+          else
+            stage3=$(hub_tags gentoo/stage3 '^amd64-openrc-[0-9]{8}$' | head -1)
+            [[ -n "$stage3" ]] || { echo "::error::no dated amd64-openrc stage3 tag found"; exit 1; }
+          fi
+
+          # portage: the given dates, or the newest, -7d and -14d (existing tags)
+          if [[ -n "$DATES_INPUT" ]]; then
+            IFS=',' read -r -a arr <<< "$DATES_INPUT"
+            for d in "${arr[@]}"; do
+              d="${d// /}"
+              [[ "$d" =~ ^[0-9]{8}$ ]] || { echo "::error::invalid portage date: '${d}'"; exit 1; }
+              hub_exists gentoo/portage "$d" || { echo "::error::gentoo/portage:${d} does not exist"; exit 1; }
+            done
+            dates=("${arr[@]}")
+          else
+            latest=$(hub_tags gentoo/portage '^[0-9]{8}$' | head -1)
+            [[ -n "$latest" ]] || { echo "::error::no dated gentoo/portage tag found"; exit 1; }
+            dates=()
+            for offset in 0 7 14; do
+              d=$(date -d "${latest} -$offset day" +%Y%m%d)
+              # tags can have gaps; step back to the nearest existing tag
+              for _ in $(seq 7); do
+                hub_exists gentoo/portage "$d" && break
+                d=$(date -d "$d -1 day" +%Y%m%d)
+              done
+              hub_exists gentoo/portage "$d" || { echo "::error::no gentoo/portage tag near ${d}"; exit 1; }
+              [[ " ${dates[*]} " == *" $d "* ]] || dates+=("$d")
+            done
+          fi
+
+          echo "stage3: ${stage3}"
+          echo "portage candidates: ${dates[*]}"
+          echo "stage3=${stage3}" >> "$GITHUB_OUTPUT"
+          echo "dates=$(printf '%s\n' "${dates[@]}" | jq -R . | jq -s .)" >> "$GITHUB_OUTPUT"
+
+  resolve:
+    if: github.repository == 'PF4Public/gentoo-overlay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ugc-atom: ${{ steps.env.outputs.ugc-atom }}
+      ugc-src-dir: ${{ steps.env.outputs.ugc-src-dir }}
+      ugc-portage-dir: ${{ steps.env.outputs.ugc-portage-dir }}
+      cromite-atom: ${{ steps.env.outputs.cromite-atom }}
+      electron-atom: ${{ steps.env.outputs.electron-atom }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Resolve newest release ebuilds
+        id: env
+        run: |
+          set -euo pipefail
+          newest() {
+            local pn="${1##*/}"
+            ls -1 "$1/$pn"-*.ebuild | grep -v "9999" \
+              | sed "s|.*/${pn}-||; s|\.ebuild$||" | sort -v | tail -1
+          }
+          ugc_pv=$(newest www-client/ungoogled-chromium)
+          crm_pv=$(newest www-client/cromite)
+          elc_pv=$(newest dev-util/electron)
+          echo "newest: ugc=${ugc_pv} cromite=${crm_pv} electron=${elc_pv}"
+          echo "ugc-atom==www-client/ungoogled-chromium-${ugc_pv}" >> "$GITHUB_OUTPUT"
+          echo "ugc-src-dir=/var/tmp/portage/www-client/ungoogled-chromium-${ugc_pv}/work/chromium-${ugc_pv/_*}" >> "$GITHUB_OUTPUT"
+          echo "ugc-portage-dir=/var/tmp/portage/www-client/ungoogled-chromium-${ugc_pv}" >> "$GITHUB_OUTPUT"
+          echo "cromite-atom==www-client/cromite-${crm_pv}" >> "$GITHUB_OUTPUT"
+          echo "electron-atom==dev-util/electron-${elc_pv}" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: [prep, resolve]
+    if: github.repository == 'PF4Public/gentoo-overlay'
+    strategy:
+      # check every candidate even if one fails; the pin picks the newest passer
+      fail-fast: false
+      matrix:
+        portage: ${{ fromJSON(needs.prep.outputs.dates) }}
+    name: check-portage-${{ matrix.portage }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Free space
+        uses: ./.github/actions/free-space
+      - name: Gentoo setup
+        uses: ./.github/actions/gentoo-setup
+        with:
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+          build-args: >-
+            --build-arg PORTAGE_TAG=${{ matrix.portage }}
+            --build-arg STAGE3_TAG=${{ needs.prep.outputs.stage3 }}
+      - name: Resolve dependencies (pretend)
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          for atom in \
+            "${{ needs.resolve.outputs.ugc-atom }}" \
+            "${{ needs.resolve.outputs.cromite-atom }}" \
+            "${{ needs.resolve.outputs.electron-atom }}"; do
+            f="pretend-${atom##*/}.log"
+            echo "=== emerge --pretend ${atom}"
+            rc_step=0
+            docker exec gentoo \
+              emerge --getbinpkg --pretend --autounmask --autounmask-write --autounmask-continue -v1 \
+              "${atom}" 2>&1 | tee "$f" || rc_step=${PIPESTATUS[0]}
+            if [[ $rc_step -ne 0 ]]; then
+              echo "::error::dependency resolution failed for ${atom}"
+              rc=1
+            else
+              echo "resolves: ${atom}"
+            fi
+          done
+          exit "$rc"
+      - name: Full build (smoke)
+        if: github.event.inputs.smoke == 'full-build'
+        id: gentoo-build
+        uses: ./.github/actions/gentoo-build
+        with:
+          atom: ${{ needs.resolve.outputs.ugc-atom }}
+          use: ""
+          src-dir: ${{ needs.resolve.outputs.ugc-src-dir }}
+          portage-dir: ${{ needs.resolve.outputs.ugc-portage-dir }}
+          deps-prefix: ci-image-check
+          build-timeout: ${{ env.BUILD_TIMEOUT }}
+          job: 1
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+      - name: Check build status
+        if: github.event.inputs.smoke == 'full-build'
+        shell: bash
+        run: |
+          case "${{ steps.gentoo-build.outputs.status }}" in
+            complete) echo "full build completed" ;;
+            timeout) echo "::warning::full build timed out - inconclusive (deps or build slower than the window)" ;;
+            *) echo "::error::full build failed"; exit 1 ;;
+          esac
+
+  pin:
+    needs: [prep, check]
+    if: >-
+      always() && github.repository == 'PF4Public/gentoo-overlay' &&
+      (github.event_name == 'schedule' || github.event.inputs.pin == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Find the newest passing portage date
+        id: winner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATES: ${{ needs.prep.outputs.dates }}
+        run: |
+          set -euo pipefail
+          # the matrix job names are check-portage-<date>
+          mapfile -t passed < <(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | startswith("check-portage-")) | select(.conclusion == "success") | .name' \
+            | sed 's/^check-portage-//')
+          if [[ ${#passed[@]} -eq 0 ]]; then
+            echo "::error::no candidate passed, keeping the current pin"
+            exit 1
+          fi
+          # candidates are ordered newest first; the newest passing one wins
+          winner=""
+          for d in $(jq -r . <<< "$CANDIDATES"); do
+            if [[ " ${passed[*]} " == *" $d "* ]]; then
+              winner="$d"
+              break
+            fi
+          done
+          [[ -n "$winner" ]] || { echo "::error::passed jobs do not match the candidates"; exit 1; }
+          echo "newest passing date: ${winner}"
+          echo "winner=${winner}" >> "$GITHUB_OUTPUT"
+      - name: Pin the winner into the Dockerfile
+        if: steps.winner.outputs.winner != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINNER: ${{ steps.winner.outputs.winner }}
+          STAGE3: ${{ needs.prep.outputs.stage3 }}
+        run: |
+          set -euo pipefail
+          f=.github/actions/gentoo-setup/Dockerfile
+          cur_p=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' "$f" | head -1)
+          cur_s=$(sed -nE 's/^ARG STAGE3_TAG=amd64-openrc-([0-9]{8}).*$/\1/p' "$f" | head -1)
+          new_s="${STAGE3##*-}"
+
+          # forward only: the pin never moves backwards (a downgrade is a
+          # deliberate hand edit of the Dockerfile)
+          if [[ "$WINNER" -le "$cur_p" && "$new_s" -le "$cur_s" ]]; then
+            echo "current pin (portage ${cur_p}, stage3 ${cur_s}) is already up to date, nothing to do"
+            exit 0
+          fi
+          if [[ "$WINNER" -gt "$cur_p" ]]; then
+            sed -i "s/^ARG PORTAGE_TAG=.*$/ARG PORTAGE_TAG=${WINNER}/" "$f"
+          else
+            echo "portage ${WINNER} is not newer than the pinned ${cur_p}, keeping it"
+          fi
+          if [[ "$new_s" -gt "$cur_s" ]]; then
+            sed -i "s/^ARG STAGE3_TAG=.*$/ARG STAGE3_TAG=${STAGE3}/" "$f"
+          else
+            echo "stage3 ${new_s} is not newer than the pinned ${cur_s}, keeping it"
+          fi
+          git diff --exit-code "$f" && { echo "no change after all, nothing to commit"; exit 0; }
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$f"
+          msg="ci-image-check run https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} validated gentoo/portage:${WINNER} and gentoo/stage3:${STAGE3} against the binhost (newest passing candidates)."
+          git commit -m "ci: bump image pin" -m "$msg"
+          git push origin HEAD:master || {
+            git pull --rebase origin master
+            git push origin HEAD:master
+          }

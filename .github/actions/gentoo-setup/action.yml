@@ -7,15 +7,26 @@ inputs:
       package.accept_keywords lines to write, one "atom keyword" per line
       (e.g. "llvm-core/* ~amd64"); leave empty to skip
     required: false
+  build-args:
+    description: >-
+      extra docker build args, e.g. "--build-arg PORTAGE_TAG=20261128
+      --build-arg STAGE3_TAG=amd64-openrc-20261123"; leave empty to use the
+      Dockerfile defaults
+    required: false
 
 runs:
   using: composite
   steps:
-    # Build a stage3 image carrying a fresh, pre-synced portage tree (see the Dockerfile)
+    # Build a stage3 image carrying a pre-synced portage tree (see the Dockerfile)
     - name: Build build image
+      env:
+        BUILD_ARGS: ${{ inputs.build-args }}
       shell: bash
       run: |
-        docker build -t gentoo-build "${GITHUB_ACTION_PATH}"
+        set -euo pipefail
+        # word-split on purpose: the input is space-separated --build-arg pairs
+        # shellcheck disable=SC2086
+        docker build $BUILD_ARGS -t gentoo-build "${GITHUB_ACTION_PATH}"
 
     - name: Start container
       shell: bash
