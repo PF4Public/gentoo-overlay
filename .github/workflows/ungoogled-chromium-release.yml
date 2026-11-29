@@ -468,70 +468,18 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           job: 7
 
-  # Fast dependency-resolution gate for the whole run: each job pulls a fresh
-  # gentoo/portage:latest tree, which can move ahead of the binhost (a stable
-  # revision missing from the binhost forces a source build, and some of
-  # those are unresolvable, e.g. circular deps); catch that in ~20 min
-  # instead of after hours of build chain. Runs in parallel with build-1;
-  # the USE variants gate on it so a broken state skips them too.
-  preflight:
-    needs: resolve
-    if: >-
-      github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="${{ needs.resolve.outputs.use }}" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Resolve dependencies (pretend)
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --pretend --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a preflight.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "dependency resolution failed (rc=${rc})" >&2
-            tail -80 preflight.log
-            exit 1
-          fi
-          echo "dependency graph resolves"
-
   # USE-variant builds, moved here from the deleted ungoogled-chromium test
   # workflow: they start after the default build finished (its saved deps set
   # is the warm start) and run in parallel with publish, without gating it.
   # Each variant is a self-contained build (no state restore/save) and does
   # not save deps either: the parallel saves race (each save deletes the
   # generations of the others), and they contribute little over the build
-  # chain's set. The variants gate on preflight so a broken tree/binhost
-  # state skips them instead of burning parallel builds on it.
+  # chain's set.
   use-wayland:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -578,11 +526,10 @@ jobs:
           echo "build succeeded"
 
   use-headless-x-wayland:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -629,11 +576,10 @@ jobs:
           echo "build succeeded"
 
   use-cromite:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -681,11 +627,10 @@ jobs:
           echo "build succeeded"
 
   use-official:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -733,11 +678,10 @@ jobs:
           echo "build succeeded"
 
   use-libcxx:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -785,11 +729,10 @@ jobs:
           echo "build succeeded"
 
   use-system-libvpx-system-av1:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -837,11 +780,10 @@ jobs:
           echo "build succeeded"
 
   use-system-jsoncpp-system-abseil-cpp:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -889,11 +831,10 @@ jobs:
           echo "build succeeded"
 
   use-bundled-toolchain:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -941,11 +882,10 @@ jobs:
           echo "build succeeded"
 
   use-pgo:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -993,11 +933,10 @@ jobs:
           echo "build succeeded"
 
   use-thinlto-optimize-thinlto:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
@@ -1045,11 +984,10 @@ jobs:
           echo "build succeeded"
 
   use-cfi-thinlto:
-    needs: [resolve, preflight, build-7]
+    needs: [resolve, build-7]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      needs.preflight.result == 'success'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     continue-on-error: true
