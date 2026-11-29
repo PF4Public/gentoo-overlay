@@ -127,7 +127,7 @@ jobs:
           echo "stage3: ${stage3}"
           echo "portage candidates: ${dates[*]}"
           echo "stage3=${stage3}" >> "$GITHUB_OUTPUT"
-          echo "dates=$(printf '%s\n' "${dates[@]}" | jq -R . | jq -s .)" >> "$GITHUB_OUTPUT"
+          echo "dates=$(printf '%s\n' "${dates[@]}" | jq -R . | jq -s -c .)" >> "$GITHUB_OUTPUT"
 
   resolve:
     if: github.repository == 'PF4Public/gentoo-overlay'
@@ -149,7 +149,7 @@ jobs:
           newest() {
             local pn="${1##*/}"
             ls -1 "$1/$pn"-*.ebuild | grep -v "9999" \
-              | sed "s|.*/${pn}-||; s|\.ebuild$||" | sort -v | tail -1
+              | sed "s|.*/${pn}-||; s|\.ebuild$||" | sort -V | tail -1
           }
           ugc_pv=$(newest www-client/ungoogled-chromium)
           crm_pv=$(newest www-client/cromite)
