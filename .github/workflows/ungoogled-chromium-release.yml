@@ -1,22 +1,11 @@
 name: ungoogled-chromium-release
 on:
+  # triggered by an ungoogled-chromium/<pv> tag: the test workflow (ungoogled-chromium.yml) creates it
+  # at the tested commit for a green master run, a maintainer tag push
+  # triggers it directly
   push:
     tags:
     - 'ungoogled-chromium/*'
-    # a "www-client/ungoogled-chromium: build" commit on master tags the changed
-    # ebuild and dispatches this workflow (the release job at the bottom); the
-    # paths filter keeps unrelated master pushes out (tag pushes ignore paths
-    # filters)
-    # master pushes touching the package additionally run the full build and
-    # USE variants as a test (publish is tag-only)
-    branches:
-    - master
-    paths:
-    - 'www-client/ungoogled-chromium/*.ebuild'
-    - 'www-client/ungoogled-chromium/files/**'
-  # the build workflow pushes tags via GITHUB_TOKEN, which does not auto-trigger
-  # other workflows, so it also dispatches this run explicitly (gh workflow run
-  # --ref <tag>); without a tag the newest ebuild is used (deps-only runs)
   workflow_dispatch:
     inputs:
       deps-only:
@@ -31,6 +20,8 @@ on:
 env:
   # ------------------------------------------------------------------
   # Build configuration, edit these to change how releases are built.
+  # The test workflow (ungoogled-chromium.yml) runs on ebuild changes and starts this
+  # workflow for a green tested version.
   # ------------------------------------------------------------------
   # USE flags for the build. Flags the ebuild does not define are
   # automatically filtered out by the resolve job.
@@ -39,17 +30,13 @@ env:
     -system-icu -system-jsoncpp -system-libevent -system-libusb
     -system-openh264 -system-png -system-re2 -system-snappy -system-libvpx
     -system-openjpeg -system-zstd -qt5 -qt6 -hevc convert-dict pulseaudio
-    vaapi optimize-thinlto thinlto widevine enable-driver -wayland -screencast
-  # Extra USE flags, kept separate so pgo can be toggled with one line
-  # (pgo roughly doubles the build time).
-  BUILD_USE_EXTRA: "pgo"
-  # LLVM_SLOT for llvm-r1, the CI container only has the binhost default
-  BUILD_LLVM_SLOT: "23"
+    vaapi optimize-thinlto thinlto pgo widevine enable-driver -wayland -screencast
+  # extra gn gen --args options, passed to the ebuild via EXTRA_GN
+  EXTRA_GN: "link_pulseaudio=false"
+  # llvm-r1 slots to build with: the unsigned slots are enabled, every
+  # other slot the ebuild declares is disabled (llvm-r1 is exactly-one-of)
+  BUILD_LLVM_SLOT: "23 -22 -21"
 
-  # ~amd64 keywords the build needs on top of the stable ACCEPT_KEYWORDS:
-  # the release ebuild itself, plus the toolchain that is only available as
-  # testing (LLVM 23 in both its llvm-core and llvm-runtimes halves, Rust,
-  # and the gn/esbuild versions the ebuild requires); one line per atom
   ACCEPT_KEYWORDS_LIST: |
     www-client/ungoogled-chromium ~amd64
     llvm-core/* ~amd64
@@ -63,7 +50,6 @@ env:
   # release workflows do not use the actions cache (ref-scoped), the deps
   # are passed between jobs and release runs as chunked artifacts
   DEPS_PREFIX: ungoogled-chromium
-
   # per-job build window, the jobs are chained until the build completes
   # (7 jobs x ~5h ~= 33h of build time)
   BUILD_TIMEOUT: "280m"
@@ -142,7 +128,7 @@ jobs:
           ' "$ebuild" | sort -u)
 
           use=""
-          for flag in ${BUILD_USE} ${BUILD_USE_EXTRA}; do
+          for flag in ${BUILD_USE}; do
             base=${flag#+}
             base=${base#-}
             if grep -qx "$base" <<< "$defined"; then
@@ -151,11 +137,16 @@ jobs:
               echo "filtering out flag not defined by the ebuild: ${flag}"
             fi
           done
-          # select exactly one llvm-r1 slot: llvm-r1 defaults one on and
-          # REQUIRED_USE is exactly-one-of, so turn the others off too
+          # BUILD_LLVM_SLOT is a signed slot list (e.g. "23 -22 -21"): the
+          # unsigned slots are enabled, every other slot the ebuild
+          # declares is disabled (llvm-r1/r2 is exactly-one-of)
+          enable_slots=""
+          for s in ${BUILD_LLVM_SLOT}; do
+            [[ "$s" == -* ]] || enable_slots+=" ${s}"
+          done
           slot_flags=""
           for slot in $(sed -nE 's/^LLVM_COMPAT=\(\s*([0-9 ]+)\s*\).*/\1/p' "$ebuild" | head -1); do
-            if [[ "$slot" == "${BUILD_LLVM_SLOT}" ]]; then
+            if [[ " ${enable_slots} " == *" ${slot} "* ]]; then
               slot_flags+=" llvm_slot_${slot}"
             else
               slot_flags+=" -llvm_slot_${slot}"
@@ -274,6 +265,7 @@ jobs:
           portage-dir: ${{ needs.resolve.outputs.portage-dir }}
           deps-prefix: ${{ env.DEPS_PREFIX }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
           job: 1
 
   build-2:
@@ -306,6 +298,7 @@ jobs:
           portage-dir: ${{ needs.resolve.outputs.portage-dir }}
           deps-prefix: ${{ env.DEPS_PREFIX }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
           job: 2
 
   build-3:
@@ -338,6 +331,7 @@ jobs:
           portage-dir: ${{ needs.resolve.outputs.portage-dir }}
           deps-prefix: ${{ env.DEPS_PREFIX }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
           job: 3
 
   build-4:
@@ -370,6 +364,7 @@ jobs:
           portage-dir: ${{ needs.resolve.outputs.portage-dir }}
           deps-prefix: ${{ env.DEPS_PREFIX }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
           job: 4
 
   build-5:
@@ -402,6 +397,7 @@ jobs:
           portage-dir: ${{ needs.resolve.outputs.portage-dir }}
           deps-prefix: ${{ env.DEPS_PREFIX }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
           job: 5
 
   build-6:
@@ -434,6 +430,7 @@ jobs:
           portage-dir: ${{ needs.resolve.outputs.portage-dir }}
           deps-prefix: ${{ env.DEPS_PREFIX }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
           job: 6
 
   build-7:
@@ -466,6 +463,7 @@ jobs:
           portage-dir: ${{ needs.resolve.outputs.portage-dir }}
           deps-prefix: ${{ env.DEPS_PREFIX }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
           job: 7
 
   # USE-variant builds, moved here from the deleted ungoogled-chromium test
@@ -475,565 +473,6 @@ jobs:
   # not save deps either: the parallel saves race (each save deletes the
   # generations of the others), and they contribute little over the build
   # chain's set.
-  use-wayland:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="wayland" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-headless-x-wayland:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="headless -X -wayland" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-cromite:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="cromite" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-official:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="-official" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-libcxx:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="-libcxx" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-system-libvpx-system-av1:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="system-libvpx system-av1" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-system-jsoncpp-system-abseil-cpp:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="system-jsoncpp system-abseil-cpp" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-bundled-toolchain:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="bundled-toolchain" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-pgo:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="pgo" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-thinlto-optimize-thinlto:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="thinlto optimize-thinlto" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
-  use-cfi-thinlto:
-    needs: [resolve, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          # package.use may be a directory of drop-ins; append to a drop-in in that case
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="cfi thinlto" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build
-        shell: bash
-        run: |
-          set -uo pipefail
-          rc=0
-          docker exec gentoo \
-            emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
-            echo "build failed (rc=${rc})" >&2
-            tail -80 build.log
-            exit 1
-          fi
-          echo "build succeeded"
-
   publish:
     needs: [resolve, build-1, build-2, build-3, build-4, build-5, build-6, build-7]
     if: >-
@@ -1169,192 +608,3 @@ jobs:
           gh workflow run ungoogled-chromium-bin.yml \
             --ref master -f ebuild="www-client/ungoogled-chromium-bin/ungoogled-chromium-bin-${{ needs.resolve.outputs.pv }}.ebuild"
 
-  dump-failures:
-    needs: [resolve, build-1, build-2, build-3, build-4, build-5, build-6, build-7]
-    if: >-
-      always() && github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      (needs.build-1.result == 'failure' ||
-       needs.build-2.result == 'failure' ||
-       needs.build-3.result == 'failure' ||
-       needs.build-4.result == 'failure' ||
-       needs.build-5.result == 'failure' ||
-       needs.build-6.result == 'failure' ||
-       needs.build-7.result == 'failure')
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Find failed build job
-        id: failed
-        env:
-          B1: ${{ needs.build-1.result }}
-          B2: ${{ needs.build-2.result }}
-          B3: ${{ needs.build-3.result }}
-          B4: ${{ needs.build-4.result }}
-          B5: ${{ needs.build-5.result }}
-          B6: ${{ needs.build-6.result }}
-          B7: ${{ needs.build-7.result }}
-        run: |
-          set -euo pipefail
-          for i in 7 6 5 4 3 2 1; do
-            eval "r=\$B${i}"
-            if [[ "$r" == "failure" ]]; then
-              echo "idx=${i}" >> "$GITHUB_OUTPUT"
-              break
-            fi
-          done
-
-      - name: Free space
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ${{ env.DEPS_PREFIX }}
-
-      - name: Gentoo setup
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
-
-      - name: Apply USE flags
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="${{ needs.resolve.outputs.use }}" gentoo \
-            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
-
-      - name: Build dependencies
-        shell: bash
-        run: |
-          set -uo pipefail
-          # the dump must start from installed dependencies so it goes
-          # straight to the failing step; a timeout is not fatal, the dump
-          # runs with whatever is installed
-          rc=0
-          timeout 90m docker exec gentoo \
-            emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
-            ${{ needs.resolve.outputs.atom }} 2>&1 | tee deps.log || rc=$?
-          if [[ $rc -eq 124 ]]; then
-            echo "dependency build timed out, dumping with what is installed" >&2
-            tail -40 deps.log
-            # wait for the killed emerge to finish its graceful shutdown, and
-            # drop the half-built packages: the dump re-emerges in this same
-            # container, so a stale workdir makes it fail within seconds
-            docker exec gentoo pkill -f 'ninja|emerge|ebuild' > /dev/null 2>&1 || true
-            for i in $(seq 30); do
-              docker exec gentoo pgrep -f 'emerge|ninja|ebuild' > /dev/null 2>&1 || break
-              sleep 2
-            done
-            docker exec gentoo bash -c 'find /var/tmp/portage -mindepth 2 -maxdepth 2 -type d ! -path "'"${{ needs.resolve.outputs.portage-dir }}"'" -print0 | while IFS= read -r -d "" d; do [[ -e "$d/.merged" || -e "$d/.pretended" ]] || rm -rf "$d"; done' || true
-          elif [[ $rc -ne 0 ]]; then
-            echo "dependency installation failed" >&2
-            tail -40 deps.log
-            exit 1
-          fi
-
-      - name: Restore build state
-        uses: ./.github/actions/state-restore
-        with:
-          name: state-${{ github.run_id }}-${{ steps.failed.outputs.idx }}
-          portage-dir: ${{ needs.resolve.outputs.portage-dir }}
-          src-dir: ${{ needs.resolve.outputs.src-dir }}
-
-      - name: Dump all failed build steps
-        timeout-minutes: 150
-        run: |
-          set -uo pipefail
-          # -k0 makes every ninja/make invocation keep going past its errors,
-          # so the log contains all failed steps
-          timeout 145m docker exec gentoo \
-            emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
-            --autounmask --autounmask-write --autounmask-continue -v1 ${{ needs.resolve.outputs.atom }} > dump.log 2>&1 || true
-          tail -1000 dump.log
-          docker exec gentoo ccache -s || true
-
-      - name: Upload failure log
-        uses: actions/upload-artifact@v7
-        with:
-          name: failure-log
-          path: dump.log
-          retention-days: 30
-
-  release:
-    # When a commit requests a test build (its message is "<cat>/<pn>: build",
-    # e.g. "www-client/ungoogled-chromium: build"), create the
-    # ungoogled-chromium/<pv> tag the ungoogled-chromium-release workflow is
-    # triggered by - the version is taken from the changed ebuild file - so the
-    # build can be verified before it is stabilised.
-    # Moved here from the deleted ungoogled-chromium test workflow; the push
-    # trigger in the on: block fires this job on master ebuild changes.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'PF4Public/gentoo-overlay'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Tag build ebuilds
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
-          PN: ungoogled-chromium
-          PKGDIR: www-client/ungoogled-chromium
-        run: |
-          set -euo pipefail
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          before="${{ github.event.before }}"
-          after="${{ github.sha }}"
-          if [[ "${before}" =~ ^0+$ ]] || ! git cat-file -e "${before}" 2>/dev/null; then
-            commits=("${after}")
-          else
-            mapfile -t commits < <(git rev-list "${before}..${after}")
-            [[ ${#commits[@]} -gt 0 ]] || commits=("${after}")
-          fi
-
-          for sha in "${commits[@]}"; do
-            # build commits are exactly "<cat>/<pn>: build"; the version is
-            # extracted from the changed ebuild file below, not from the
-            # message. Match only the first line (with our blank-line-free
-            # messages %s returns the whole message) and require "build" to
-            # be the only word after the colon, so titles like "fix the
-            # system-openjpeg build" do not fire this
-            if ! git log -1 --format=%B "${sha}" | head -n 1 | grep -qiE '^[^:]+: build$'; then
-              continue
-            fi
-            while IFS= read -r file; do
-              [[ -n "${file}" ]] || continue
-              # skip ebuilds that don't exist at this commit (e.g. deleted older versions)
-              git cat-file -e "${sha}:${file}" 2>/dev/null || continue
-              pv="$(basename "${file}" .ebuild)"
-              pv="${pv##*-}"
-              if [[ "${pv}" == *9999* ]]; then
-                echo "skipping live version ${pv}"
-                continue
-              fi
-              tag="${PN}/${pv}"
-              if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
-                echo "tag ${tag} already exists, skipping"
-                continue
-              fi
-              git tag -a "${tag}" "${sha}" -m "${PN} ${pv} release (build in ${sha})"
-              git push origin "${tag}"
-              # GITHUB_TOKEN pushes do not trigger other workflows, so dispatch
-              # the release explicitly; --ref checks out the tag so the release
-              # resolves this version
-              gh workflow run ungoogled-chromium-release.yml --ref "${tag}"
-              echo "created tag ${tag} at ${sha}"
-            done < <(git show --name-only --format= "${sha}" -- "${PKGDIR}" | grep '\.ebuild$' || true)
-          done
