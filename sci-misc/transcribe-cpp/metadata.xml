@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "http://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<maintainer type="person">
+		<email>PF4Public@users.noreply.github.com</email>
+	</maintainer>
+	<upstream>
+		<remote-id type="github">handy-computer/transcribe.cpp</remote-id>
+		<bugs-to>https://github.com/handy-computer/transcribe.cpp/issues</bugs-to>
+	</upstream>
+	<longdescription>
+		transcribe.cpp is a C/C++ speech-to-text inference library that runs
+		diverse STT model families (16+ families, 60+ variants, streaming and
+		batch) on GGUF models via the bundled ggml tensor runtime. It provides
+		the C API libtranscribe, the transcribe-cli command line tool, and the
+		transcribe-quantize, transcribe-bench and transcribe-turn-eval tools,
+		with a tinyBLAS-accelerated CPU path and optional CUDA, HIP/ROCm and
+		Vulkan GPU backends.
+	</longdescription>
+	<use>
+		<flag name="cuda">Enable the NVIDIA CUDA GPU backend</flag>
+		<flag name="examples">Build the example programs, which include the transcribe-cli command line tool</flag>
+		<flag name="hip">Enable the AMD ROCm/HIP GPU backend</flag>
+		<flag name="openblas">Link the system BLAS for the host decoder (TRANSCRIBE_USE_SYSTEM_BLAS)</flag>
+		<flag name="openmp">Use OpenMP for ggml's CPU threadpool (the native threadpool is the upstream default)</flag>
+		<flag name="tools">Build the transcribe-quantize, transcribe-bench and transcribe-turn-eval tools</flag>
+		<flag name="vulkan">Enable the Vulkan GPU backend</flag>
+	</use>
+</pkgmetadata>
