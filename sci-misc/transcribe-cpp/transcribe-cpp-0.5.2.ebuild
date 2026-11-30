@@ -105,6 +105,14 @@ pkg_setup() {
 	[[ ${MERGE_TYPE} != binary ]] && use openmp && tc-check-openmp
 }
 
+src_prepare() {
+	# inherit cuda leaves a src_prepare stub that runs cuda_sanitize
+	# unconditionally (dying without the CUDA toolkit); defining it here
+	# overrides the stub
+	use cuda && cuda_src_prepare
+	cmake_src_prepare
+}
+
 src_configure() {
 	local mycmakeargs=(
 		-DTRANSCRIBE_BUILD_EXAMPLES=$(usex examples)
