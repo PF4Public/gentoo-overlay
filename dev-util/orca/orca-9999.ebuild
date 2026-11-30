@@ -81,7 +81,7 @@ src_prepare() {
 	# matches on both trees (a no-op where the line is absent).
 	sed -i '/^    verifyPackagedPluginTypings(resourcesDir)$/d' \
 		config/electron-builder.config.cjs || die
-	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r2.patch" || die
+	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r3.patch" || die
 
 	# The Wayland clipboard helper is only used on native Wayland. Without the
 	# flag, strip its extraResources entry so electron-builder does not fail on
