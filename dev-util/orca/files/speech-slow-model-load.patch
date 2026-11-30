@@ -1,0 +1,29 @@
+diff -ruN a/src/renderer/src/components/dictation/use-audio-capture.ts b/src/renderer/src/components/dictation/use-audio-capture.ts
+--- a/src/renderer/src/components/dictation/use-audio-capture.ts	2026-11-30 23:24:07.276400305 +0100
++++ b/src/renderer/src/components/dictation/use-audio-capture.ts	2026-11-30 23:26:34.677040126 +0100
+@@ -37,8 +37,9 @@
+ }
+ 
+ // Holds everything said while the model loads, for as long as the host waits for it to load.
++// 16 kHz Float32 is 64 KiB/s, so 32 MiB holds about 8.5 minutes of speech.
+ const MAX_BUFFERED_AUDIO_SECONDS = START_DICTATION_TIMEOUT_MS / 1000
+-const MAX_BUFFERED_AUDIO_BYTES = 8 * 1024 * 1024
++const MAX_BUFFERED_AUDIO_BYTES = 32 * 1024 * 1024
+ const CAPTURE_WORKLET_OPTIONS: DictationCaptureWorkletOptions = {
+   outputSampleRate: DICTATION_SAMPLE_RATE,
+   frameSamples: DICTATION_SAMPLE_RATE / 10,
+diff -ruN a/src/shared/speech/dictation/dictation-finish-deadlines.ts b/src/shared/speech/dictation/dictation-finish-deadlines.ts
+--- a/src/shared/speech/dictation/dictation-finish-deadlines.ts	2026-11-30 23:24:07.395128823 +0100
++++ b/src/shared/speech/dictation/dictation-finish-deadlines.ts	2026-11-30 23:24:19.001043837 +0100
+@@ -8,8 +8,9 @@
+ 
+ // A finishing on-device dictation fails once the engine goes this long without answering.
+ export const LOCAL_DICTATION_STOP_TIMEOUT_MS = 60_000
+-// How long an on-device model may take to load before its dictation fails.
+-export const START_DICTATION_TIMEOUT_MS = 60_000
++// How long an on-device model may take to load before its dictation fails. Minutes, not
++// 60 s: a 700+ MB model cold-loaded from a spinning disk can take several minutes.
++export const START_DICTATION_TIMEOUT_MS = 5 * 60_000
+ // The host's answer still has to cross the network after its own deadline.
+ const PAIRED_CLIENT_REPLY_MARGIN_MS = 15_000
+ 

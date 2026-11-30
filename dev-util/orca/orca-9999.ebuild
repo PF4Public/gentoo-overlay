@@ -107,6 +107,13 @@ src_prepare() {
 	# managed by portage; make setupAutoUpdater() a no-op so no feed URL is set and
 	# nothing is scheduled (the same state as the !app.isPackaged / dev early-return).
 	patch -p1 -i "${FILESDIR}/disable-in-app-auto-update.patch" || die
+
+	# On slow disks (spinning root), a 700+ MB model cold-loads in minutes, far
+	# beyond the 60 s start timeout that fails the dictation while the worker
+	# would have finished loading anyway. Give the start timeout a 5-minute
+	# budget and raise the renderer's buffered-audio cap to cover it
+	# (32 MiB ~ 8.5 min at 16 kHz Float32) (0005).
+	patch -p1 -i "${FILESDIR}/speech-slow-model-load.patch" || die
 }
 
 src_compile() {
