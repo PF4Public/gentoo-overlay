@@ -254,15 +254,17 @@ jobs:
           done
           # the emerge summary line carries the binary/source split, e.g.
           # "Total: 213 packages (1 upgrade, 211 new, 1 reinstall, 203
-          # binaries)"; aggregate it across the three dep emerges - the pin
-          # job prefers the passing candidate with the richest binhost share
+          # binaries)" (singular "package"/"binary" for one-package merges);
+          # aggregate it across the three dep emerges - the pin job prefers
+          # the passing candidate with the richest binhost share. The step
+          # shell runs with -e, so the optional-match greps need || true
           bins=0
           tots=0
           for f in deps-*.log; do
-            line=$(grep -E "^Total: [0-9]+ packages" "$f" | tail -1)
+            line=$(grep -E "^Total: [0-9]+ packages?" "$f" | tail -1 || true)
             t=${line#Total: }
             t=${t%% *}
-            b=$(sed -nE 's/^[^(]*\(([^)]*)\).*/\1/p' <<< "$line" | grep -oE "[0-9]+ binaries" | grep -oE "^[0-9]+")
+            b=$(sed -nE 's/^[^(]*\(([^)]*)\).*/\1/p' <<< "$line" | grep -oE "[0-9]+ binar(y|ies)" | grep -oE "^[0-9]+" || true)
             echo "${f}: ${b:-0}/${t:-0} binaries"
             bins=$((bins + ${b:-0}))
             tots=$((tots + ${t:-0}))
@@ -505,7 +507,7 @@ jobs:
             b=0
             t=0
             if [[ -f "$bfile" ]]; then
-              read -r b t < "$bfile"
+              read -r b t < "$bfile" || true
               b=${b:-0}
               t=${t:-0}
             fi
