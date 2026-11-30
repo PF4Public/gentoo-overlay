@@ -8,16 +8,18 @@ name: ci-image-check
 # (this writes the autounmasks a build needs and fails on cyclic or
 # missing-binhost-forced source builds), followed by a plain emerge
 # --pretend of the three target atoms. Runs weekly (Monday 06:00 UTC) and on
-# demand; the pin job then pins the newest passing portage date into
-# gentoo-setup/Dockerfile (forward normally, one step back when the current
-# pin itself fails validation), so a broken tree/binhost combination never
+# demand; the pin job then pins the winning portage date into
+# gentoo-setup/Dockerfile: among the passing candidates the one whose dep
+# phase installed the highest share of its packages from the binhost (a tie
+# keeps the newest), forward normally, one step back when the current pin
+# itself fails validation - so a broken tree/binhost combination never
 # reaches the package workflows. The stage3 base is pinned the same way, one
 # variable at a time: when a newer weekly stage3 tag appears, a check-stage3
-# leg tests it against the current portage pin and the base moves only with
+# job tests it against the current portage pin and the base moves only with
 # a passing verdict.
 #
 # Notes:
-# - a candidate that fails validation does not fail the run: each leg
+# - a candidate that fails validation does not fail the run: each check
 #   soft-fails and uploads its verdict as a ci-check-<date> artifact, and
 #   the run is red only when the mechanism itself fails (prep, a lost
 #   verdict, or no candidate passing at all).
@@ -124,7 +126,7 @@ jobs:
           stage3="amd64-openrc-${cur_s}"
 
           # a newer stage3 base (weekly tags) is tested against the current
-          # portage pin in the check-stage3 leg; only a passing verdict
+          # portage pin in the check-stage3 job; only a passing verdict
           # moves it
           newest_s=$(hub_tags gentoo/stage3 '^amd64-openrc-[0-9]{8}$' | head -1)
           newest_s=${newest_s#amd64-openrc-}
@@ -202,7 +204,8 @@ jobs:
     needs: [prep, resolve]
     if: github.repository == 'PF4Public/gentoo-overlay'
     strategy:
-      # check every candidate even if one fails; the pin picks the newest passer
+      # check every candidate even if one fails; the pin picks the passer with
+      # the highest binhost share (ties: newest)
       fail-fast: false
       matrix:
         portage: ${{ fromJSON(needs.prep.outputs.dates) }}
@@ -249,6 +252,26 @@ jobs:
               echo "deps installed: ${atom}"
             fi
           done
+          # the emerge summary line carries the binary/source split, e.g.
+          # "Total: 213 packages (1 upgrade, 211 new, 1 reinstall, 203
+          # binaries)"; aggregate it across the three dep emerges - the pin
+          # job prefers the passing candidate with the richest binhost share
+          bins=0
+          tots=0
+          for f in deps-*.log; do
+            line=$(grep -E "^Total: [0-9]+ packages" "$f" | tail -1)
+            t=${line#Total: }
+            t=${t%% *}
+            b=$(sed -nE 's/^[^(]*\(([^)]*)\).*/\1/p' <<< "$line" | grep -oE "[0-9]+ binaries" | grep -oE "^[0-9]+")
+            echo "${f}: ${b:-0}/${t:-0} binaries"
+            bins=$((bins + ${b:-0}))
+            tots=$((tots + ${t:-0}))
+          done
+          # binpkgs.txt carries "binaries total"; the pin job compares the
+          # ratios across candidates (a tie keeps the newer date)
+          echo "${bins} ${tots}" > binpkgs.txt
+          awk -v b="$bins" -v t="$tots" \
+            'BEGIN { if (t > 0) printf "binhost share: %.1f%% (%d/%d)\n", b * 100 / t, b, t; else print "binhost share: n/a (0/0)" }'
       - name: Resolve targets (pretend)
         shell: bash
         run: |
@@ -287,13 +310,19 @@ jobs:
           [ -f .verdict ] || { echo "no verdict recorded, recording fail"; echo fail > .verdict; }
           cp .verdict result.txt
           cat result.txt
+          # the binhost count is recorded even when the check fails (the pin
+          # job ignores it there); "0 0" when the dep phase never ran
+          [ -f binpkgs.txt ] || echo "0 0" > binpkgs.txt
+          cat binpkgs.txt
 
       - name: Upload verdict
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ci-check-${{ matrix.portage }}
-          path: result.txt
+          path: |
+            result.txt
+            binpkgs.txt
 
   check-stage3:
     # the stage3 axis: a newer weekly base tag is tested against the
@@ -443,7 +472,7 @@ jobs:
         with:
           pattern: ci-*
           merge-multiple: false
-      - name: Find the newest passing portage date
+      - name: Pick the winning portage date
         id: winner
         env:
           CANDIDATES: ${{ needs.prep.outputs.dates-plain }}
@@ -455,37 +484,56 @@ jobs:
           read -r -a cands <<< "$CANDIDATES"
           [[ ${#cands[@]} -gt 0 ]] || { echo "::error::no candidates: '${CANDIDATES}'"; exit 1; }
 
-          # every check leg uploaded its verdict as the ci-check-<date>
-          # artifact; a missing verdict means the leg was cancelled or lost
+          # every check uploaded its verdict as the ci-check-<date>
+          # artifact (result.txt: the pass/fail verdict, binpkgs.txt:
+          # "binaries total" over the dep phase); a missing verdict means the
+          # check was cancelled or lost
           passed=()
+          winner=""
+          best_b=0
+          best_t=0
           for d in "${cands[@]}"; do
             vfile="ci-check-${d}/result.txt"
             [[ -f "$vfile" ]] || vfile="result.txt"  # single-candidate runs extract to the path directly
             if [[ ! -f "$vfile" ]]; then
-              echo "::error::no verdict for ${d} (leg cancelled?)"
+              echo "::error::no verdict for ${d} (check cancelled?)"
               exit 1
             fi
             v=$(cat "$vfile")
-            echo "candidate ${d}: ${v}"
-            [[ "$v" == "pass" ]] && passed+=("$d")
+            bfile="ci-check-${d}/binpkgs.txt"
+            [[ -f "$bfile" ]] || bfile="binpkgs.txt"
+            b=0
+            t=0
+            if [[ -f "$bfile" ]]; then
+              read -r b t < "$bfile"
+              b=${b:-0}
+              t=${t:-0}
+            fi
+            pct=$(awk -v b="$b" -v t="$t" 'BEGIN { if (t > 0) printf "%.1f%%", b * 100 / t; else print "n/a" }')
+            echo "candidate ${d}: ${v} (binhost: ${pct}, ${b}/${t})"
+            if [[ "$v" == "pass" ]]; then
+              passed+=("$d")
+              # the first passer (the newest) sets the baseline; a later one
+              # takes it only with a strictly higher binhost share (b/t vs
+              # best_b/best_t, cross-multiplied to stay in integers; a 0/0
+              # dep phase scores below any real share)
+              if [[ -z "$winner" ]] \
+                 || { [[ $t -gt 0 ]] && { [[ $best_t -eq 0 ]] || (( b * best_t > best_b * t )); }; }; then
+                winner="$d"
+                best_b=$b
+                best_t=$t
+              fi
+            fi
           done
           echo "candidates=(${cands[*]}) passed=(${passed[*]})"
           [[ ${#passed[@]} -gt 0 ]] || { echo "::error::no candidate passed, keeping the current pin"; exit 1; }
 
-          # candidates are ordered newest first; the newest passing one wins.
           # the current pin is always a candidate, so a winner below the pin
           # means the pin itself failed validation (step back), while a
           # winner above it is a forward move
-          winner=""
-          for d in "${cands[@]}"; do
-            for p in "${passed[@]}"; do
-              if [[ "$d" == "$p" ]]; then
-                winner="$d"
-                break 2
-              fi
-            done
-          done
           [[ -n "$winner" ]] || { echo "::error::no candidate passed, keeping the current pin"; exit 1; }
+          best_pct=$(awk -v b="$best_b" -v t="$best_t" 'BEGIN { if (t > 0) printf "%.1f%%", b * 100 / t; else print "n/a" }')
+          echo "winner: ${winner} (binhost: ${best_pct}, ${best_b}/${best_t})"
 
           # the stage3 axis: a passing check-stage3 verdict moves the base;
           # a lost or failing verdict keeps the current base
@@ -506,17 +554,18 @@ jobs:
             dir=forward
           elif (( winner == cur )); then
             if [[ -z "$stage3_w" ]]; then
-              echo "current pin ${cur} is the newest passing date, nothing to do"
+              echo "current pin ${cur} keeps the best binhost share, nothing to do"
               exit 0
             fi
             dir=stage3
           else
             dir=stepback
           fi
-          echo "pin ${cur} -> ${winner} (${dir})${stage3_w:+, stage3 -> amd64-openrc-${stage3_w}}"
+          echo "pin ${cur} -> ${winner} (${dir}, binhost ${best_pct})${stage3_w:+, stage3 -> amd64-openrc-${stage3_w}}"
           echo "winner=${winner}" >> "$GITHUB_OUTPUT"
           echo "dir=${dir}" >> "$GITHUB_OUTPUT"
           echo "stage3=${stage3_w}" >> "$GITHUB_OUTPUT"
+          echo "binpct=${best_pct}" >> "$GITHUB_OUTPUT"
       - name: Pin the winner into the Dockerfile
         if: steps.winner.outputs.winner != ''
         env:
@@ -524,6 +573,7 @@ jobs:
           WINNER: ${{ steps.winner.outputs.winner }}
           DIR: ${{ steps.winner.outputs.dir }}
           STAGE3: ${{ steps.winner.outputs.stage3 }}
+          BINPCT: ${{ steps.winner.outputs.binpct }}
         run: |
           set -euo pipefail
           f=.github/actions/gentoo-setup/Dockerfile
@@ -537,12 +587,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$f"
           title="ci: bump image pin"
-          reason="newest passing candidate"
+          reason="highest binhost share among passing candidates (${BINPCT})"
           if [[ "$DIR" == "stepback" ]]; then
             title="ci: step back image pin"
             reason="the previous pin failed validation in this run"
           elif [[ "$DIR" == "stage3" ]]; then
-            reason="the portage pin is current, the stage3 base is newer and validated"
+            reason="the portage pin keeps the best binhost share, the stage3 base is newer and validated"
           fi
           [[ -n "$STAGE3" ]] && reason="${reason} + stage3 base amd64-openrc-${STAGE3}"
           msg="ci-image-check run https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} pinned gentoo/portage:${WINNER} (${reason})."
