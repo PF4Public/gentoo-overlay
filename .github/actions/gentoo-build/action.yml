@@ -40,6 +40,9 @@ inputs:
   build-args:
     description: extra docker build args for gentoo-setup (see there)
     required: false
+  extra-gn:
+    description: extra gn gen --args options passed to the ebuild via EXTRA_GN
+    required: false
 
 outputs:
   status:
@@ -163,7 +166,7 @@ runs:
         ) &
         deadline_pid=$!
         rc=0
-        timeout "${bt}" docker exec gentoo \
+        timeout "${bt}" docker exec -e EXTRA_GN="${{ inputs.extra-gn }}" gentoo \
           emerge --getbinpkg --buildpkg --buildpkg-exclude "${{ inputs.atom }}" \
           --autounmask --autounmask-write --autounmask-continue -v1 ${{ inputs.atom }} 2>&1 | tee build.log || rc=$?
         kill "$deadline_pid" 2> /dev/null || true
@@ -238,10 +241,13 @@ runs:
         path: release/x86-64.tar.bz2
         retention-days: 30
 
-    # only on failure/timeout: a completing job is the last one, and
-    # re-saving the unchanged warm set would cost ~15m of upload per job
+    # failure/timeout: save the progress for the next job in the chain;
+    # complete: save the fully warm set so the next run starts from it
     - name: Save deps
-      if: failure() || steps.build.outputs.status == 'timeout'
+      if: >-
+        failure() ||
+        steps.build.outputs.status == 'timeout' ||
+        steps.build.outputs.status == 'complete'
       uses: ./.github/actions/deps-save
       with:
         prefix: ${{ inputs.deps-prefix }}
