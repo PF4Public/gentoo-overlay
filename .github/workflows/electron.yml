@@ -175,7 +175,7 @@ jobs:
 
           # the variant matrix for the ebuild job: one entry per
           # USE_VARIANTS line, an "x: " prefix marks it experimental
-          variants_matrix=$(jq -Rn '[inputs
+          variants_matrix=$(jq -cRn '[inputs
             | select(length > 0 and (startswith("#") | not))
             | {use: sub("^x: "; ""), experimental: startswith("x: ")}]' <<< "$USE_VARIANTS")
           echo "variants-matrix=${variants_matrix}" >> "$GITHUB_OUTPUT"
@@ -500,7 +500,8 @@ jobs:
   # generations of the others), and they contribute little over the build
   # chain's set.
   # the default build's verdict: the USE variants run only on 'complete',
-  # a failed or exhausted chain goes to the dump jobs instead
+  # a failed or exhausted chain goes to the dump jobs, a chain that never
+  # ran (resolve failed or was skipped) goes nowhere
   build-gate:
     needs: [resolve, build-1, build-2, build-3, build-4, build-5, build-6, build-7]
     if: >-
@@ -529,6 +530,12 @@ jobs:
           S7: ${{ needs.build-7.outputs.status }}
         run: |
           set -euo pipefail
+          # the chain never ran (resolve failed or was skipped): nothing
+          # to build or dump
+          if [[ "$B1" == "skipped" ]]; then
+            echo "outcome=not-run" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           for i in 1 2 3 4 5 6 7; do
             eval "r=\$B${i}"
             if [[ "$r" == "cancelled" ]]; then
