@@ -16,10 +16,10 @@
 # the ARGs must sit before the first FROM (global scope) to be visible in
 # both FROM lines and overridable via --build-arg
 # name the portage image (date = the tree cut date)
-ARG PORTAGE_TAG=20261129
+ARG PORTAGE_TAG=20261130
 # the stage3 base (openrc, not the systemd variant); ci-image-check moves it
 # to the newest weekly tag once it validates against the current portage pin
-ARG STAGE3_TAG=amd64-openrc-20261123
+ARG STAGE3_TAG=amd64-openrc-20261130
 FROM gentoo/portage:${PORTAGE_TAG} AS portage
 FROM gentoo/stage3:${STAGE3_TAG}
 
