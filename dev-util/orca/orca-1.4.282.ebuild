@@ -114,6 +114,15 @@ src_prepare() {
 	# budget and raise the renderer's buffered-audio cap to cover it
 	# (32 MiB ~ 8.5 min at 16 kHz Float32) (0005).
 	patch -p1 -i "${FILESDIR}/speech-slow-model-load.patch" || die
+
+	# System-electron layout: only the main process pins process.resourcesPath
+	# to the install dir (resources-path-override.cjs via the launcher's
+	# --require). In the other app processes — notably the usage stats
+	# UtilityProcess — it still reports the electron dist's resources dir, so
+	# the asar-based worker entry lookup misses and usage scans fail with
+	# "worker spawn failed". Make the resolver fall back to the module-relative
+	# path (the virtual asar dir) when the resourcesPath candidate is absent.
+	patch -p1 -i "${FILESDIR}/worker-entry-path-resources-fallback.patch" || die
 }
 
 src_compile() {
@@ -219,20 +228,6 @@ src_install() {
 
 	# Pin process.resourcesPath to the install dir at runtime; see the file.
 	doins "${FILESDIR}/resources-path-override.cjs" || die
-
-	# The --require override above only reaches the main process. The usage
-	# stats view runs in a UtilityProcess (backend-entry.js) that spawns the
-	# orca-usage-scan worker thread; worker entries resolve as
-	# <process.resourcesPath>/app.asar/out/main/<entry>, but the utility
-	# process still reports the electron dist's resources dir, so the lookup
-	# misses ("Usage scan worker entry not found") and the usage view fails
-	# with "worker spawn failed". The resolver is unpacked (a real file in
-	# app.asar.unpacked, so no asar rewrite is needed); make it
-	# existence-check the resourcesPath candidate and fall back to the
-	# module-relative path, which is the virtual asar dir and correct in
-	# every process that loads the app from app.asar.
-	local resolver="${ED}${mydir}/app.asar.unpacked/out/main/worker-threads/worker-thread-entry-path.js"
-	node "${FILESDIR}/worker-entry-resolver-patch.cjs" "${resolver}" || die "worker entry resolver patch failed"
 
 	# doins strips exec bits, so restore the ones electron-builder's afterPack
 	# hooks set in dist/ (chmodUnixCliLaunchers, the agent-browser chmod,
