@@ -33,15 +33,6 @@ env:
     -system-openh264 -system-png -system-re2 -system-snappy -system-libvpx
     -system-openjpeg -system-zstd -qt5 -qt6 -hevc convert-dict pulseaudio
     vaapi optimize-thinlto thinlto pgo widevine enable-driver -wayland
-  # USE variants tested after the default build: each line is applied on
-  # top of BUILD_USE (the last occurrence of a flag wins). A "x: " prefix
-  # marks the variant as experimental (informational); any variant may fail
-  # without redning the run, the release verdict is the default build's.
-  USE_VARIANTS: |
-    -clang
-    custom-cflags
-    ungoogled
-    wayland
   # extra gn gen --args options, passed to the ebuild via EXTRA_GN
   EXTRA_GN: "link_pulseaudio=false"
   # llvm-r1 slots to build with: the unsigned slots are enabled, every
@@ -78,7 +69,6 @@ jobs:
       # version, so release lines do not clobber each other's dependency
       # closures
       deps-prefix: ${{ steps.env.outputs.deps-prefix }}
-      variants-matrix: ${{ steps.env.outputs.variants-matrix }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -174,12 +164,6 @@ jobs:
           done
           use="${use% }${slot_flags}"
 
-          # the variant matrix for the ebuild job: one entry per
-          # USE_VARIANTS line, an "x: " prefix marks it experimental
-          variants_matrix=$(jq -cRn '[inputs
-            | select(length > 0 and (startswith("#") | not))
-            | {use: sub("^x: "; "")}]' <<< "$USE_VARIANTS")
-          echo "variants-matrix=${variants_matrix}" >> "$GITHUB_OUTPUT"
           echo "pv=${pv}" >> "$GITHUB_OUTPUT"
           echo "deps-prefix=electron-${pv%%.*}" >> "$GITHUB_OUTPUT"
           echo "atom==dev-util/electron-${pv}" >> "$GITHUB_OUTPUT"
@@ -564,7 +548,9 @@ jobs:
   # the USE variants, run after the default build completed: each entry is
   # applied on top of the base USE (the last occurrence of a flag wins); a
   # variant may fail or time out without redning the run, the release
-  # verdict is the default build's
+  # verdict is the default build's. The list is static (it was derived from
+  # a static env by the resolve job through a needs output, which expanded
+  # to an empty matrix on 2026-12-04 and is no longer needed).
   ebuild:
     needs: [resolve, build-gate]
     if: >-
@@ -578,7 +564,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJson(needs.resolve.outputs.variants-matrix) }}
+        include:
+          - use: "-clang"
+          - use: "custom-cflags"
+          - use: "ungoogled"
+          - use: "wayland"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
