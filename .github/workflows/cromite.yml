@@ -248,6 +248,7 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
@@ -275,24 +276,36 @@ jobs:
 
   build-2:
     needs: [resolve, build-1]
+    # always run: when the previous window did not time out, this job is a
+    # fast no-op. A skipped job in build-gate's needs makes the platform skip
+    # the ebuild matrix job unexpanded despite a satisfied if (bisected
+    # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
     if: >-
+      always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      needs.build-1.result == 'success' &&
-      needs.build-1.outputs.status == 'timeout'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
+      - name: No-op unless resuming
+        if: needs.build-1.outputs.status != 'timeout'
+        run: exit 0
+
       - name: Checkout
+        if: needs.build-1.outputs.status == 'timeout'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Free space
+        if: needs.build-1.outputs.status == 'timeout'
         uses: ./.github/actions/free-space
 
       - name: Gentoo build
+        if: needs.build-1.outputs.status == 'timeout'
         id: gentoo-build
         uses: ./.github/actions/gentoo-build
         with:
@@ -308,24 +321,36 @@ jobs:
 
   build-3:
     needs: [resolve, build-2]
+    # always run: when the previous window did not time out, this job is a
+    # fast no-op. A skipped job in build-gate's needs makes the platform skip
+    # the ebuild matrix job unexpanded despite a satisfied if (bisected
+    # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
     if: >-
+      always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      needs.build-2.result == 'success' &&
-      needs.build-2.outputs.status == 'timeout'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
+      - name: No-op unless resuming
+        if: needs.build-2.outputs.status != 'timeout'
+        run: exit 0
+
       - name: Checkout
+        if: needs.build-2.outputs.status == 'timeout'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Free space
+        if: needs.build-2.outputs.status == 'timeout'
         uses: ./.github/actions/free-space
 
       - name: Gentoo build
+        if: needs.build-2.outputs.status == 'timeout'
         id: gentoo-build
         uses: ./.github/actions/gentoo-build
         with:
@@ -341,24 +366,36 @@ jobs:
 
   build-4:
     needs: [resolve, build-3]
+    # always run: when the previous window did not time out, this job is a
+    # fast no-op. A skipped job in build-gate's needs makes the platform skip
+    # the ebuild matrix job unexpanded despite a satisfied if (bisected
+    # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
     if: >-
+      always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      needs.build-3.result == 'success' &&
-      needs.build-3.outputs.status == 'timeout'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
+      - name: No-op unless resuming
+        if: needs.build-3.outputs.status != 'timeout'
+        run: exit 0
+
       - name: Checkout
+        if: needs.build-3.outputs.status == 'timeout'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Free space
+        if: needs.build-3.outputs.status == 'timeout'
         uses: ./.github/actions/free-space
 
       - name: Gentoo build
+        if: needs.build-3.outputs.status == 'timeout'
         id: gentoo-build
         uses: ./.github/actions/gentoo-build
         with:
@@ -374,24 +411,36 @@ jobs:
 
   build-5:
     needs: [resolve, build-4]
+    # always run: when the previous window did not time out, this job is a
+    # fast no-op. A skipped job in build-gate's needs makes the platform skip
+    # the ebuild matrix job unexpanded despite a satisfied if (bisected
+    # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
     if: >-
+      always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      needs.build-4.result == 'success' &&
-      needs.build-4.outputs.status == 'timeout'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
+      - name: No-op unless resuming
+        if: needs.build-4.outputs.status != 'timeout'
+        run: exit 0
+
       - name: Checkout
+        if: needs.build-4.outputs.status == 'timeout'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Free space
+        if: needs.build-4.outputs.status == 'timeout'
         uses: ./.github/actions/free-space
 
       - name: Gentoo build
+        if: needs.build-4.outputs.status == 'timeout'
         id: gentoo-build
         uses: ./.github/actions/gentoo-build
         with:
@@ -407,24 +456,36 @@ jobs:
 
   build-6:
     needs: [resolve, build-5]
+    # always run: when the previous window did not time out, this job is a
+    # fast no-op. A skipped job in build-gate's needs makes the platform skip
+    # the ebuild matrix job unexpanded despite a satisfied if (bisected
+    # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
     if: >-
+      always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      needs.build-5.result == 'success' &&
-      needs.build-5.outputs.status == 'timeout'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
+      - name: No-op unless resuming
+        if: needs.build-5.outputs.status != 'timeout'
+        run: exit 0
+
       - name: Checkout
+        if: needs.build-5.outputs.status == 'timeout'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Free space
+        if: needs.build-5.outputs.status == 'timeout'
         uses: ./.github/actions/free-space
 
       - name: Gentoo build
+        if: needs.build-5.outputs.status == 'timeout'
         id: gentoo-build
         uses: ./.github/actions/gentoo-build
         with:
@@ -440,24 +501,36 @@ jobs:
 
   build-7:
     needs: [resolve, build-6]
+    # always run: when the previous window did not time out, this job is a
+    # fast no-op. A skipped job in build-gate's needs makes the platform skip
+    # the ebuild matrix job unexpanded despite a satisfied if (bisected
+    # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
     if: >-
+      always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      needs.build-6.result == 'success' &&
-      needs.build-6.outputs.status == 'timeout'
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
+      - name: No-op unless resuming
+        if: needs.build-6.outputs.status != 'timeout'
+        run: exit 0
+
       - name: Checkout
+        if: needs.build-6.outputs.status == 'timeout'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Free space
+        if: needs.build-6.outputs.status == 'timeout'
         uses: ./.github/actions/free-space
 
       - name: Gentoo build
+        if: needs.build-6.outputs.status == 'timeout'
         id: gentoo-build
         uses: ./.github/actions/gentoo-build
         with:
