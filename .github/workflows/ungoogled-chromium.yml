@@ -245,7 +245,6 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
@@ -283,7 +282,6 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
@@ -328,7 +326,6 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
@@ -373,7 +370,6 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
@@ -418,7 +414,6 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
@@ -463,7 +458,6 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
@@ -508,7 +502,6 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 355
-    retry: 1
     outputs:
       status: ${{ steps.gentoo-build.outputs.status }}
     steps:
