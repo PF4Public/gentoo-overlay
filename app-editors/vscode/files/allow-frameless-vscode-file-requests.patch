@@ -1,0 +1,23 @@
+--- a/src/vs/code/electron-main/app.ts
++++ b/src/vs/code/electron-main/app.ts
+@@ -389,7 +389,19 @@
+ 
+ 		const isAllowedVsCodeFileRequest = (details: Electron.OnBeforeRequestListenerDetails) => {
+ 			const frame = details.frame;
+-			if (!frame || frame.isDestroyed() || !this.windowsMainService) {
++			if (!this.windowsMainService) {
++				return false;
++			}
++
++			// Electron 45+ routes web worker requests through webRequest without a
++			// frame (electron/electron#55119); on older Electron worker requests did
++			// not reach this guard at all. Without a frame the request cannot be
++			// attributed to embedded content, so leave it to the protocol handler's
++			// valid-roots check.
++			if (!frame) {
++				return true;
++			}
++			if (frame.isDestroyed()) {
+ 				return false;
+ 			}
+ 

@@ -228,6 +228,15 @@ src_prepare() {
 	# einfo "as it depends on a package from a hidden repository"
 	# patch -p1 -i "${FILESDIR}/disable-signature-verification.patch" || die
 
+	# Electron 45 routes web worker requests through webRequest without a frame
+	# (electron/electron#55119); the vscode-file guard in app.ts then cancels
+	# every worker module load (diff editor, textmate, ...). Allow frameless
+	# requests, leaving them to the protocol handler's valid-roots check.
+	if [[ ${ELECTRON_SLOT} -ge 45 ]]; then
+		einfo "Allowing frameless vscode-file requests (electron 45 web workers)"
+		eapply "${FILESDIR}/allow-frameless-vscode-file-requests.patch"
+	fi
+
 	# electron 44 removed the old main-process clipboard API (readFindText,
 	# readImage, readBuffer, ...) and added read()/write()/ClipboardItem
 	if [[ ${ELECTRON_SLOT} -ge 44 ]]; then
