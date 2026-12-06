@@ -46,8 +46,22 @@ runs:
         # (its USE carries X, gtk, qt6, ...), so build with it to match
         docker exec gentoo eselect profile set default/linux/amd64/23.0/desktop
 
+        # stalled downloads must fail, not hang: the default fetchers have no
+        # read timeout, and a half-dead codeload connection once ate the
+        # electron ungoogled slot's whole 340m Build step silently (run
+        # 47517268048) - 1KB/s floor for 120s + socket timeout + retries
+        # curl -s / wget -nv also keep the fetch log clean (errors only,
+        # no progress meter)
+        #
+        # NODIE selects the ebuilds' patch-testing mode (every patch applied
+        # individually, all failures collected and dumped at the end instead
+        # of dying on the first). Plain make.conf vars flow unfiltered into
+        # the ebuild environment for source builds, so this reaches every
+        # phase and job of every workflow without any ebuild change.
         printf '%s\n' \
           'ACCEPT_KEYWORDS="amd64"' \
+          'FETCHCOMMANDS="curl -SsfLo %(dist)s --connect-timeout 30 --speed-limit 1024 --speed-time 120 --retry 3 --retry-delay 5 --retry-all-errors '\''%(uri)s'\'' || wget -nv -T 120 -t 3 -O %(dist)s '\''%(uri)s'\''"' \
+          'NODIE=1' \
           'PKGDIR="/workspace/binpkgs"' \
           'BINPKG_DEST_DIR="/workspace/binpkgs"' \
           'CCACHE_DIR="/workspace/ccache"' \
