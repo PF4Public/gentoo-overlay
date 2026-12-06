@@ -265,7 +265,7 @@
    // Resume reading until capacity.
    ReadFrameIfNeeded();
  
-@@ -1886,54 +1800,6 @@
+@@ -1886,55 +1800,6 @@
                       weak_factory_.GetWeakPtr(), std::move(packet)));
  }
  
@@ -317,9 +317,10 @@
 -      render_stream->OnMetadataAvailable();
 -    }
 -  }
- }
+-}
  
  void FFmpegDemuxer::OnReadFrameDone(ScopedAVPacket packet, int result) {
+   DCHECK(task_runner_->RunsTasksInCurrentSequence());
 @@ -2001,8 +1867,6 @@
            host_->SetDuration(duration_);
          }
