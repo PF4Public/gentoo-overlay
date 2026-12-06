@@ -912,15 +912,15 @@ src_prepare() {
 	# sed -i '/no-experimental-lifetime-safety-tu-analysis/d' third_party/dawn/src/utils/BUILD.gn || die
 
 	PATCHES+=(
-		# common/ is listed file-by-file (not the dir) because 159 needs the
-		# re-derived cr149-channel-aware-build-r1 (GetDesktopName moved to
-		# version_info::nix), which cannot serve the 158 trees
+		# common/ is listed file-by-file (not the dir) so the 159-only cr149
+		# re-derivation (GetDesktopName moved to version_info::nix) stays out
+		# of the shared dir the 154-158 ebuilds pass wholesale to patch
 		"${FILESDIR}/chromium-patches/common/cr109-system-zlib.patch"
 		"${FILESDIR}/chromium-patches/common/cr138-nodejs-version-check.patch"
 		"${FILESDIR}/chromium-patches/common/cr144-glibc-2.43.patch"
 		"${FILESDIR}/chromium-patches/common/cr145-oauth2-client-switches.patch"
 		"${FILESDIR}/chromium-patches/common/cr148-v8-fix-cfi-sanitizer-set-death-callback.patch"
-		"${FILESDIR}/chromium-patches/common/cr149-channel-aware-build-r1.patch"
+		"${FILESDIR}/chromium-159-cr149-channel-aware-build.patch"
 		"${FILESDIR}/chromium-patches/common/cross-compile.patch"
 		"${FILESDIR}/restore-x86-r4.patch"
 		"${FILESDIR}/chromium-152-ffmpeg-fix.patch"
