@@ -1,0 +1,149 @@
+--- a/build/BUILD.gn
++++ b/build/BUILD.gn
+@@ -33,6 +33,10 @@
+     ]
+   }
+ 
++  flags += [
++    "ENABLE_CHANNEL_BRANDING=$enable_channel_branding",
++  ]
++
+   if (is_chrome_for_testing) {
+     assert(!is_chrome_branded,
+            "`is_chrome_for_testing` is incompatible with `is_chrome_branded`")
+--- a/build/config/chrome_build.gni
++++ b/build/config/chrome_build.gni
+@@ -76,6 +76,11 @@
+   # Whether to apply size->speed trade-offs to the secondary toolchain.
+   # Relevant only for 64-bit target_cpu.
+   is_high_end_android_secondary_toolchain = false
++
++  # Enables channel branding. This is always true for Chrome branded builds,
++  # but can be optionally enabled for non-Chrome builds (e.g. Chromium) to
++  # allow "beta", "dev" channels with separate user data directories.
++  enable_channel_branding = is_chrome_branded
+ }
+ 
+ assert(!is_chrome_for_testing || !is_chrome_branded,
+--- a/chrome/browser/ui/webui/current_channel_logo.cc
++++ b/chrome/browser/ui/webui/current_channel_logo.cc
+@@ -29,7 +29,9 @@
+     case version_info::Channel::DEV:
+     case version_info::Channel::BETA:
+     case version_info::Channel::STABLE:
++#if !BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+       CHECK_IS_TEST();
++#endif
+       [[fallthrough]];
+ #endif
+     case version_info::Channel::UNKNOWN:
+--- a/chrome/common/channel_info_posix.cc
++++ b/chrome/common/channel_info_posix.cc
+@@ -27,23 +27,24 @@
+   bool is_extended_stable;
+ };
+ 
+-#if !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#if !BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+ std::string GetChannelEnv() {
+   auto env = base::Environment::Create();
+   std::optional<std::string> channel_env =
+       env->GetVar(version_info::nix::kChromeVersionExtra);
+   return channel_env.value_or(std::string());
+ }
+-#endif  // !BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#endif  // !BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+ 
+ // Returns the channel state for the browser based on branding and the
+ // CHROME_VERSION_EXTRA environment variable. In unbranded (Chromium) builds,
+ // this function unconditionally returns `channel` = UNKNOWN and
+-// `is_extended_stable` = false. In branded (Google Chrome) builds, this
+-// function returns `channel` = UNKNOWN and `is_extended_stable` = false for any
++// `is_extended_stable` = false. In branded (Google Chrome or
++// enable_channel_branding=true) builds, this function returns
++// `channel` = UNKNOWN and `is_extended_stable` = false for any
+ // unexpected $CHROME_VERSION_EXTRA value.
+ ChannelState GetChannelImpl() {
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#if BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+   auto env = base::Environment::Create();
+   return {version_info::nix::GetChannel(*env),
+           version_info::nix::IsExtendedStable(*env)};
+@@ -55,11 +56,19 @@
+ }  // namespace
+ 
+ std::string GetChannelName(WithExtendedStable with_extended_stable) {
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#if BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+   const auto channel_state = GetChannelImpl();
+   switch (channel_state.channel) {
+     case version_info::Channel::UNKNOWN:
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+       return "unknown";
++#else
++    {
++      auto env = base::Environment::Create();
++      return env->GetVar(version_info::nix::kChromeVersionExtra)
++          .value_or(std::string());
++    }
++#endif
+     case version_info::Channel::CANARY:
+       return "canary";
+     case version_info::Channel::DEV:
+@@ -72,9 +81,9 @@
+       }
+       return std::string();
+   }
+-#else   // BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#else   // BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+   return GetChannelEnv();
+-#endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#endif  // BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+ }
+ 
+ // LINT.IfChange(ChannelSuffixForDataDir)
+@@ -96,7 +105,7 @@
+ 
+ #if BUILDFLAG(IS_LINUX)
+ std::string GetChannelSuffixForExtraFlagsEnvVarName() {
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#if BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+   const auto channel_state = GetChannelImpl();
+   switch (channel_state.channel) {
+     case version_info::Channel::CANARY:
+@@ -110,12 +119,12 @@
+     default:
+       return std::string();
+   }
+-#else   // BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#else   // BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+   std::string channel_name = GetChannelEnv();
+   return channel_name.empty()
+              ? std::string()
+              : base::StrCat({"_", base::ToUpperASCII(channel_name)});
+-#endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
++#endif  // BUILDFLAG(ENABLE_CHANNEL_BRANDING)
+ }
+ #endif  // BUILDFLAG(IS_LINUX)
+ 
+--- a/base/version_info/nix/version_extra_utils.cc
++++ b/base/version_info/nix/version_extra_utils.cc
+@@ -116,6 +116,18 @@
+   if (!name.empty()) {
+     return name;
+   }
++#if BUILDFLAG(ENABLE_CHANNEL_BRANDING)
++  switch (GetChannel(env)) {
++    case version_info::Channel::CANARY:
++      return "chromium-browser-canary.desktop";
++    case version_info::Channel::DEV:
++      return "chromium-browser-unstable.desktop";
++    case version_info::Channel::BETA:
++      return "chromium-browser-beta.desktop";
++    default:
++      break;
++  }
++#endif
+   return "chromium-browser.desktop";
+ #endif
+ }

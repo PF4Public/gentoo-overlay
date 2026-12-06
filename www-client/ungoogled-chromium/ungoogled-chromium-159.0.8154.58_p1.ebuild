@@ -894,14 +894,23 @@ src_prepare() {
 	# sed -i '/no-experimental-lifetime-safety-tu-analysis/d' third_party/dawn/src/utils/BUILD.gn || die
 
 	PATCHES+=(
-		"${FILESDIR}/chromium-patches/common/"
+		# common/ is listed file-by-file (not the dir) because 159 needs the
+		# re-derived cr149-channel-aware-build-r1 (GetDesktopName moved to
+		# version_info::nix), which cannot serve the 158 trees
+		"${FILESDIR}/chromium-patches/common/cr109-system-zlib.patch"
+		"${FILESDIR}/chromium-patches/common/cr138-nodejs-version-check.patch"
+		"${FILESDIR}/chromium-patches/common/cr144-glibc-2.43.patch"
+		"${FILESDIR}/chromium-patches/common/cr145-oauth2-client-switches.patch"
+		"${FILESDIR}/chromium-patches/common/cr148-v8-fix-cfi-sanitizer-set-death-callback.patch"
+		"${FILESDIR}/chromium-patches/common/cr149-channel-aware-build-r1.patch"
+		"${FILESDIR}/chromium-patches/common/cross-compile.patch"
 		"${FILESDIR}/restore-x86-r4.patch"
 		"${FILESDIR}/chromium-152-ffmpeg-fix.patch"
 		"${FILESDIR}/chromium-159-ffmpeg-it35-revert.patch"
 		"${FILESDIR}/chromium-152-unbundle-minizip-undo-unicode.patch"
 		# "${FILESDIR}/chromium-155-revert-to-rollup-wasm.patch"
 		"${FILESDIR}/chromium-157-metagen-libclang.patch"
-		"${FILESDIR}/chromium-158-private_verification_tokens.patch"
+		"${FILESDIR}/chromium-159-private_verification_tokens-r1.patch"
 		"${FILESDIR}/chromium-157-system-typescript.patch"
 		"${FILESDIR}/chromium-159-cbor-fix.patch"
 		"${FILESDIR}/chromium-157-qr-code-generator-cxx-fallback.patch"
