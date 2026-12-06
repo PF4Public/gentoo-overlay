@@ -1442,8 +1442,8 @@ src_prepare() {
 		third_party/angle/src/common/third_party/xxhash
 		third_party/angle/src/third_party/ceval
 	)
-	use nvidia || keeplibs+=(
-		third_party/angle/src/third_party/libXNVCtrl
+	keeplibs+=(
+		third_party/angle/src/third_party/libxnvctrl
 	)
 	keeplibs+=(
 		third_party/angle/src/third_party/volk
@@ -1529,7 +1529,6 @@ src_prepare() {
 		third_party/devtools-frontend/src/front_end/third_party/wasmparser
 		third_party/devtools-frontend/src/front_end/third_party/web-vitals
 		third_party/devtools-frontend/src/third_party
-		third_party/dom_distiller_js
 		third_party/dragonbox
 		third_party/eigen3
 		third_party/emoji-segmenter
@@ -1786,7 +1785,6 @@ src_prepare() {
 			third_party/dav1d
 			third_party/libaom
 			third_party/libaom/source/libaom/third_party/fastfeat
-			third_party/libaom/source/libaom/third_party/vector
 			third_party/libaom/source/libaom/third_party/x86inc
 		)
 	fi
@@ -1938,9 +1936,6 @@ src_configure() {
 	fi
 	if use system-woff2; then
 		gn_system_libraries+=( woff2 )
-	fi
-	if use nvidia; then
-		gn_system_libraries+=( libXNVCtrl )
 	fi
 	if use system-ffmpeg; then
 		gn_system_libraries+=( ffmpeg opus )
