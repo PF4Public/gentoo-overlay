@@ -181,7 +181,6 @@ Signed-off-by: Matt Jolly <kangie@gentoo.org>
  
  # Controls the usage of a warning suppression mapping (WSM) file to suppress
  # warnings based on the path of the file they come from. It's controlled by the
-
 @@ -1597,18 +1475,6 @@ ubsan_hardening("return") {
    condition = !is_wasm
  }
