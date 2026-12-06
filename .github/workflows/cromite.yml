@@ -618,7 +618,7 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
       needs.build-gate.outputs.outcome == 'complete'
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 675
     name: ebuild (${{ matrix.use }})
     continue-on-error: true
     strategy:
@@ -667,8 +667,11 @@ jobs:
 
       - name: Build
         # step timeout below the job cap: a hung build then fails only this
-        # step, so the job still uploads build.log (the hang log)
-        timeout-minutes: 340
+        # step, so the job still uploads build.log (the hang log). 660: the
+        # electron default-USE variant spent 5h40m fetching USE-specific
+        # binpkgs from the remote binhost with the build not yet started, and
+        # chromium variants build heavier still
+        timeout-minutes: 660
         shell: bash
         run: |
           set -uo pipefail
