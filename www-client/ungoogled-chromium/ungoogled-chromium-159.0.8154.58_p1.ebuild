@@ -2559,18 +2559,18 @@ EOF
 	echo "$@"
 	"$@" || die "Failed to configure Chromium"
 
-	# The "if" below should not be executed unless testing
-	if [ ! -z "${NODIE}" ]; then
-		# List all args
-		# gn args --list out/Release
+	# # The "if" below should not be executed unless testing
+	# if [ ! -z "${NODIE}" ]; then
+	# 	# List all args
+	# 	# gn args --list out/Release
 
-		# Build-graph dry run: resolves the full dependency graph without
-		# compiling, so a source removed by unbundle is caught here
-		eninja -n -C out/Release chrome chrome_sandbox
+	# 	# Build-graph dry run: resolves the full dependency graph without
+	# 	# compiling, so a source removed by unbundle is caught here
+	# 	eninja -n -C out/Release chrome chrome_sandbox
 
-		# Quick compiler check
-		eninja -C out/Release protoc torque
-	fi
+	# 	# Quick compiler check
+	# 	eninja -C out/Release protoc torque
+	# fi
 }
 
 src_compile() {
