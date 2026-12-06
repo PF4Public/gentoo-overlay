@@ -2301,6 +2301,10 @@ EOF
 		"safe_browsing_use_unrar=false"
 		# "thin_lto_enable_optimizations=${use_lto}"
 		"treat_warnings_as_errors=false"
+		# 159's alloc-token UBSan passes -falloc-token-mode=typefunchashpointersplit,
+		# a value only the bundled clang trunk understands; system clang 23 rejects
+		# it, so keep the experimental feature off.
+		"use_alloc_token=false"
 		# Use in-tree libc++ (buildtools/third_party/libc++ and buildtools/third_party/libc++abi)
 		# instead of the system C++ library for C++ standard library support.
 		# default: true, but let's be explicit (forced since 120 ; USE removed 127).
