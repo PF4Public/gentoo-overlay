@@ -35,7 +35,7 @@ runs:
           -v "${GITHUB_WORKSPACE}:/workspace" \
           gentoo-build \
           sleep infinity
-        docker exec gentoo bash -c 'uname -a; emerge --version | head -1; wget --version | head -1; command -v curl >/dev/null && curl --version | head -1 || echo "curl: not installed"'
+        docker exec gentoo bash -c 'uname -a; emerge --version | head -1; wget --version | head -1'
 
     - name: Configure portage
       shell: bash
