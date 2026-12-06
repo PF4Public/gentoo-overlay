@@ -224,7 +224,7 @@ CRATES=(
 	"tempfile 3.27.0"
 	"thiserror 2.0.20"
 	"thiserror-impl 2.0.20"
-	"unicode-ident 1.0.26"
+	"unicode-ident 1.0.27"
 	"utf8parse 0.2.2"
 	"windows-link 0.2.1"
 	"windows-sys 0.61.2"
