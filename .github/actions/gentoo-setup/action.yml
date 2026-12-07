@@ -94,18 +94,29 @@ runs:
           '
         fi
 
-        # binrepos.conf and repos.conf may be a file or a directory of drop-ins
-        # depending on the stage3, so handle both for each
-        docker exec gentoo bash -c '
-          f=/etc/portage/binrepos.conf
-          if ! grep -rq "distfiles.gentoo.org" "$f" 2>/dev/null; then
-            if [[ -d "$f" ]]; then
-              printf "%s\n" "[gentoo-binhost]" "sync-uri = https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64/" "layout = portage-2.2" > "$f/gentoo-binhost.conf"
-            else
-              printf "%s\n" "[gentoo-binhost]" "sync-uri = https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64/" "layout = portage-2.2" >> "$f"
+        # the binhost is only needed for a cold start (or a set saved before the
+        # binhost binpkgs were collected into it, i.e. without the
+        # .binhost-collected marker). For a binhost-complete set, keeping the
+        # binhost makes portage re-download every package that also exists
+        # locally: an identical cpv+build_id ties on build_time, and the
+        # resolver keeps the first candidate of a tie - which is the remote
+        # one (depgraph iterates candidates in descending order).
+        if docker exec gentoo test -f /workspace/binpkgs/.binhost-collected; then
+          echo "restored set is binhost-complete, skipping the official binhost"
+        else
+          # binrepos.conf and repos.conf may be a file or a directory of
+          # drop-ins depending on the stage3, so handle both for each
+          docker exec gentoo bash -c '
+            f=/etc/portage/binrepos.conf
+            if ! grep -rq "distfiles.gentoo.org" "$f" 2>/dev/null; then
+              if [[ -d "$f" ]]; then
+                printf "%s\n" "[gentoo-binhost]" "sync-uri = https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64/" "layout = portage-2.2" > "$f/gentoo-binhost.conf"
+              else
+                printf "%s\n" "[gentoo-binhost]" "sync-uri = https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64/" "layout = portage-2.2" >> "$f"
+              fi
             fi
-          fi
-        '
+          '
+        fi
 
         # the current stage3 ships no repos.conf at all (portage falls back to
         # a built-in [gentoo] default, pkgcheck/pkgcore does not), so define
