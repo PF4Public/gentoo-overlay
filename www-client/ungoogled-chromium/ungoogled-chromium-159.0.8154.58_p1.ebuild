@@ -1632,6 +1632,7 @@ src_prepare() {
 		third_party/libyuv
 		third_party/libzip
 		third_party/lit
+		third_party/litert
 	)
 	use libcxx && keeplibs+=(
 		third_party/llvm-libc
@@ -1646,6 +1647,7 @@ src_prepare() {
 		third_party/material_color_utilities
 		third_party/metrics_proto
 		third_party/minigbm
+		third_party/ml_drift
 		third_party/ml_dtypes
 		third_party/modp_b64
 		third_party/nasm
@@ -1694,6 +1696,7 @@ src_prepare() {
 		third_party/rust
 		third_party/ruy
 		third_party/s2cellid
+		third_party/safeint
 		third_party/search_engines_data
 		third_party/securemessage
 		third_party/selenium-atoms
