@@ -2225,7 +2225,13 @@ EOF
 		#		"linker_path=\"${EPREFIX}/usr/bin/mold\""
 		#	)
 		#else
-		myconf_gn+=( "use_lld=true" )
+		# 159 defaults use_mold=true for non-official builds (!is_official_build);
+		# the bundled mold CIPD binary is not in the lite tarball (and mold has
+		# runtime issues), so force lld for every variant.
+		myconf_gn+=(
+			"use_lld=true"
+			"use_mold=false"
+		)
 		#fi
 
 		if [[ ${LLVM_SLOT} -lt 23 ]]; then
