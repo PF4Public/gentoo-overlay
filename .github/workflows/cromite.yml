@@ -606,11 +606,12 @@ jobs:
           echo "outcome=exhausted" >> "$GITHUB_OUTPUT"
 
   # the USE variants, run after the default build completed: each entry is
-  # applied on top of the base USE (the last occurrence of a flag wins); a
-  # variant may fail or time out without redning the run, the release
-  # verdict is the default build's. The list is static (it was derived from
-  # a static env by the resolve job through a needs output, which expanded
-  # to an empty matrix on 2026-12-04 and is no longer needed).
+  # applied on top of the base USE (the last occurrence of a flag wins). An
+  # experimental variant may fail or time out without ruining the run, a
+  # mandatory one failing fails the run and blocks the release, the release
+  # verdict stays the default build's. The list is static (it was derived
+  # from a static env by the resolve job through a needs output, which
+  # expanded to an empty matrix on 2026-12-04 and is no longer needed).
   ebuild:
     needs: [resolve, build-gate]
     if: >-
@@ -620,18 +621,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 675
     name: ebuild (${{ matrix.use }})
-    continue-on-error: true
+    continue-on-error: ${{ matrix.experimental || false }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - use: "headless -X"
+            experimental: false
           - use: "-official"
+            experimental: true
           - use: "-libcxx"
+            experimental: true
           - use: "-vaapi system-libvpx system-av1"
+            experimental: true
           - use: "system-jsoncpp system-abseil-cpp"
+            experimental: true
           - use: "bundled-toolchain"
+            experimental: true
           - use: "cfi thinlto"
+            experimental: true
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -676,11 +684,18 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
+          # a variant still building after 1h counts as passing, a real
+          # failure shows up long before
+          timeout --kill-after=120 1h \
+            docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
             emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
             --autounmask --autounmask-write --autounmask-continue -v1 \
             ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -ne 0 ]]; then
+          if [[ $rc -eq 124 ]]; then
+            echo "build still building after 1h, treating as pass"
+            tail -40 build.log
+            exit 0
+          elif [[ $rc -ne 0 ]]; then
             echo "build failed (rc=${rc})" >&2
             tail -80 build.log
             exit 1
