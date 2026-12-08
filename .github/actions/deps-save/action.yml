@@ -38,16 +38,19 @@ runs:
             [[ -d "$repo" ]] || continue
             tar -C "${repo%/}" -cf - --exclude='*.partial' . | tar -C /workspace/binpkgs -xf -
           done
+          # heredoc body and the PY terminator sit at the block base indent:
+          # the inner bash requires the terminator line to read exactly "PY"
+          # (no leading whitespace), and python rejects an indented first line
           python3 - <<'PY'
-          import os
-          from portage import config
-          from portage.dbapi.bintree import binarytree
-          s = config(env=os.environ)
-          s.lock()
-          s.features._features.discard("pkgdir-index-trusted")
-          bt = binarytree(pkgdir=s["PKGDIR"], settings=s)
-          bt.populate()
-          PY
+        import os
+        from portage import config
+        from portage.dbapi.bintree import binarytree
+        s = config(env=os.environ)
+        s.lock()
+        s.features._features.discard("pkgdir-index-trusted")
+        bt = binarytree(pkgdir=s["PKGDIR"], settings=s)
+        bt.populate()
+        PY
           touch /workspace/binpkgs/.binhost-collected
           chown -R 250:250 /workspace/binpkgs
           echo "collected $(find /workspace/binpkgs -type f \( -name '*.gpkg.tar' -o -name '*.tbz2' -o -name '*.xpak' \) | wc -l) binpkgs into the set"
