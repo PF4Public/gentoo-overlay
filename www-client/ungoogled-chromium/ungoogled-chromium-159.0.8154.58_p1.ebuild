@@ -1338,6 +1338,11 @@ src_prepare() {
 			"${UGC_WD}/utils/prune_binaries.py" || die
 		sed -i "/'third_party\/rust-toolchain\/'/d" \
 			"${UGC_WD}/utils/prune_binaries.py" || die
+		# Keep the clang-format bundled in the tarball at //buildtools/linux64-format:
+		# the crubit rs_std gen action needs it (//buildtools:clang-format) to format
+		# the generated C++, and the bundled clang toolchain does not ship one.
+		sed -i "/'buildtools\/linux64-format\/'/d" \
+			"${UGC_WD}/utils/prune_binaries.py" || die
 	fi
 
 	local ugc_p ugc_dir
