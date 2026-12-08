@@ -56,14 +56,17 @@ def main():
         "MAINTMAIL": "cromite",
         "MENUNAME": f"Cromite{menu_suffix}",
         "PACKAGE": f"cromite-browser{channel_suffix}",
+        "DESKTOP_ICON": f"cromite-browser{channel_suffix}",
         "PRODUCTURL": "https://github.com/uazo/cromite/",
         "PROGNAME": "chrome",
         "PROJECT_LICENSE": "BSD, GPL-3, LGPL-2, LGPL-2.1, MPL-1.1, MPL-2.0, Apache-2.0, and others",
         "SHORTDESC": "Cromite a Bromite fork with ad blocking and privacy enhancements; take back your browser!",
         # Use a distinct scheme handler for slotted installs to avoid conflicts
         "URI_SCHEME": f"x-scheme-handler/cromite{channel_suffix}",
+        "DESKTOP_EXEC": f"cromite-browser{channel_suffix}",
         "USR_BIN_SYMLINK_NAME": f"cromite-browser{channel_suffix}",
         "STARTUP_WM_CLASS": f"cromite-browser{channel_suffix}",
+        "appstream_screenshot_url": "cromite-browser",
     }
 
     # upstream is currently (M145) converting from upper to lower case
