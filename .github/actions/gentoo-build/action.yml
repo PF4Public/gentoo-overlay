@@ -128,6 +128,16 @@ runs:
           echo "dependencies installed"
         fi
 
+    # the binhost fetches of the deps emerge sit in /var/cache/binhost; the
+    # long Build window that follows empties the bcache (seen on both the
+    # ungoogled-chromium and cromite runs: end-of-job collect finds nothing,
+    # every job re-downloads the same binpkgs), so pull them into PKGDIR
+    # now, while they are still there. This step is skipped when the deps
+    # emerge failed hard (the job then ends, and the end-of-job collect in
+    # deps-save is the last capture point anyway).
+    - name: Collect binhost binpkgs
+      uses: ./.github/actions/bc-collect
+
     - name: Restore build state
       uses: ./.github/actions/state-restore
       with:

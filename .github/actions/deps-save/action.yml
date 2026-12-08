@@ -17,47 +17,11 @@ inputs:
 runs:
   using: composite
   steps:
-    # Binpkgs fetched from the remote binhost land in /var/cache/binhost and
-    # never in PKGDIR, so without this the next run re-downloads every one of
-    # them. Merge the bcache into PKGDIR (dropping the per-repo level) and
-    # rebuild the Packages index: the walk runs without pkgdir-index-trusted,
-    # so portage rescans the dir and writes the index itself (it also
-    # GPG-verifies the fetched files; the binhost keys were trusted by the
-    # "GPG keys for the binhost" step). The marker makes restored sets
-    # recognizable as binhost-complete, so gentoo-setup can skip the binhost
-    # for them.
+    # end-of-job capture of whatever the Build step's emerge fetched from
+    # the binhost (the deps-emerge fetches are already in PKGDIR from the
+    # gentoo-build mid-job collect); see bc-collect for the mechanism
     - name: Collect binhost binpkgs
-      shell: bash
-      run: |
-        set -uo pipefail
-        docker exec -i gentoo bash -s <<'SH'
-        set -uo pipefail
-        b=/var/cache/binhost
-        if [[ -d "$b" ]] && find "$b" -type f ! -name "*.partial" | grep -q .; then
-          for repo in "$b"/*/; do
-            [[ -d "$repo" ]] || continue
-            tar -C "${repo%/}" -cf - --exclude='*.partial' . | tar -C /workspace/binpkgs -xf -
-          done
-          # heredoc body and the PY terminator sit at the block base indent:
-          # the inner bash requires the terminator line to read exactly "PY"
-          # (no leading whitespace), and python rejects an indented first line
-          python3 - <<'PY'
-        import os
-        from portage import config
-        from portage.dbapi.bintree import binarytree
-        s = config(env=os.environ)
-        s.lock()
-        s.features._features.discard("pkgdir-index-trusted")
-        bt = binarytree(pkgdir=s["PKGDIR"], settings=s)
-        bt.populate()
-        PY
-          touch /workspace/binpkgs/.binhost-collected
-          chown -R 250:250 /workspace/binpkgs
-          echo "collected $(find /workspace/binpkgs -type f \( -name '*.gpkg.tar' -o -name '*.tbz2' -o -name '*.xpak' \) | wc -l) binpkgs into the set"
-        else
-          echo "no binhost binpkgs to collect"
-        fi
-        SH
+      uses: ./.github/actions/bc-collect
 
     # 20 slots x 1900 MiB zstd ~= 38 GiB compressed max
     - name: Pack and split
