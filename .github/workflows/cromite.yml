@@ -684,18 +684,11 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          # a variant still building after 1h counts as passing, a real
-          # failure shows up long before
-          timeout --kill-after=120 1h \
-            docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
+          docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
             emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
             --autounmask --autounmask-write --autounmask-continue -v1 \
             ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-          if [[ $rc -eq 124 ]]; then
-            echo "build still building after 1h, treating as pass"
-            tail -40 build.log
-            exit 0
-          elif [[ $rc -ne 0 ]]; then
+          if [[ $rc -ne 0 ]]; then
             echo "build failed (rc=${rc})" >&2
             tail -80 build.log
             exit 1
