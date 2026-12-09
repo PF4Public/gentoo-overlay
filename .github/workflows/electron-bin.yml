@@ -98,6 +98,7 @@ jobs:
         if: steps.atoms.outputs.atoms != ''
         uses: ./.github/actions/gentoo-setup
         with:
+          minimal: true
           accept-keywords: |
             dev-util/electron-bin *
 
@@ -105,15 +106,15 @@ jobs:
         if: steps.atoms.outputs.atoms != ''
         shell: bash
         run: |
+          # --nodeps: only the bin ebuild itself is fetched and merged - its
+          # dependencies are neither resolved nor built (gentoo-setup minimal)
           set -uo pipefail
           rc=0
           while IFS= read -r atom; do
             [[ -n "$atom" ]] || continue
             echo "building: $atom"
             docker exec gentoo \
-              emerge --getbinpkg --buildpkg-exclude "$atom" \
-              --autounmask --autounmask-write --autounmask-continue -v1 \
-              "$atom" 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
+              emerge --nodeps --buildpkg-exclude "$atom" -v1 "$atom" 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
             if [[ $rc -ne 0 ]]; then
               echo "build failed for $atom (rc=${rc})" >&2
               tail -80 build.log

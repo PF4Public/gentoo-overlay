@@ -13,6 +13,13 @@ inputs:
       --build-arg STAGE3_TAG=amd64-openrc-20261123"; leave empty to use the
       Dockerfile defaults
     required: false
+  minimal:
+    description: >-
+      test mode for emerge --nodeps runs: skip the binhost, the build
+      prerequisites and the GPG key fetch (nothing is resolved or built,
+      so none of that is needed)
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -100,8 +107,11 @@ runs:
         # binhost makes portage re-download every package that also exists
         # locally: an identical cpv+build_id ties on build_time, and the
         # resolver keeps the first candidate of a tie - which is the remote
-        # one (depgraph iterates candidates in descending order).
-        if docker exec gentoo test -f /workspace/binpkgs/.binhost-collected; then
+        # one (depgraph iterates candidates in descending order). Minimal
+        # mode never resolves or builds anything, so no binhost at all.
+        if [[ "${{ inputs.minimal }}" == "true" ]]; then
+          echo "minimal mode, skipping the official binhost"
+        elif docker exec gentoo test -f /workspace/binpkgs/.binhost-collected; then
           echo "restored set is binhost-complete, skipping the official binhost"
         else
           # binrepos.conf and repos.conf may be a file or a directory of
@@ -146,6 +156,7 @@ runs:
         docker exec gentoo bash -c 'emerge --info | head -8'
 
     - name: Install build prerequisites
+      if: ${{ inputs.minimal != 'true' }}
       shell: bash
       run: |
         # TODO(upstream): drop dev-util/glib-utils once the tree is fixed.
@@ -162,6 +173,7 @@ runs:
           dev-util/glib-utils sec-keys/openpgp-keys-gentoo-release
 
     - name: GPG keys for the binhost
+      if: ${{ inputs.minimal != 'true' }}
       shell: bash
       run: |
         docker exec gentoo getuto -v || \
