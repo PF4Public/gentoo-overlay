@@ -11,6 +11,11 @@ on:
     - 'www-client/cromite-bin/*.ebuild'
     - 'www-client/cromite-bin/files/**'
   workflow_dispatch:
+    inputs:
+      ebuild:
+        description: "Ebuild to build (default: newest)"
+        required: false
+        default: ''
 
 jobs:
   filter:
@@ -25,21 +30,22 @@ jobs:
         with:
           fetch-depth: 0
 
-      # a manual dispatch has no changed-file context; provide the package's
-      # ebuilds (the last two: newest release + live) so the build can be
-      # re-run on demand
-      - name: Resolve (manual dispatch)
-        id: resolve
+      - name: Select ebuild
+        id: select
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          echo "ebuilds=$(ls www-client/cromite-bin/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+          # a dispatched run has no event diff for changed-files to work on,
+          # so the ebuild to build is given explicitly (or the newest one)
+          e="${{ github.event.inputs.ebuild }}"
+          [[ -n "$e" ]] || e=$(ls www-client/cromite-bin/*.ebuild | sort -V | tail -1)
+          echo "ebuilds=$e" >> "$GITHUB_OUTPUT"
 
       - name: Setup
         id: setup
         uses: ./.github/actions/setup
         with:
-          ebuilds: ${{ steps.resolve.outputs.ebuilds }}
+          ebuilds: ${{ steps.select.outputs.ebuilds }}
 
   build:
     needs: filter
