@@ -17,6 +17,7 @@ https://www.cromite.org/"
 DL_URL="https://github.com/PF4Public/gentoo-overlay/releases/download/cromite/${PV}"
 SRC_URI="
 	amd64? ( ${DL_URL}/x86-64.tar.bz2 -> ${PF}-x86-64.tar.bz2 )"
+	# x86? ( ${DL_URL}/i686.tar.bz2 -> ${PF}-i686.tar.bz2 )"
 
 S="${WORKDIR}"
 
@@ -58,13 +59,10 @@ RDEPEND="
 	net-print/cups
 	dev-libs/expat
 	dev-libs/glib:2
+	>=www-client/chromium-common-2
 	x11-misc/xdg-utils
 	virtual/opengl
-	virtual/ttf-fonts
-	!www-client/chromium
-	!www-client/ungoogled-chromium-bin
-	!www-client/ungoogled-chromium[-override-data-dir]
-"
+	virtual/ttf-fonts"
 
 QA_PREBUILT="*"
 CHROMIUM_HOME="/opt/cromite"
@@ -118,7 +116,6 @@ src_install() {
 	mime_types+="x-scheme-handler/http;x-scheme-handler/https;" # bug #360797
 	mime_types+="x-scheme-handler/ftp;" # bug #412185
 	mime_types+="x-scheme-handler/mailto;x-scheme-handler/webcal;" # bug #416393
-
 	make_desktop_entry \
 		cromite-browser-bin \
 		"Cromite" \
