@@ -94,10 +94,23 @@ runs:
         # is killed and the Build step picks the rest up in its own window,
         # so every job works at full speed, cold or warm; 25m + 280m build
         # + the restores/saves still fits the 355m job cap
+        # TEMP DIAGNOSTIC (bcache wipe): the binhost fetches of this emerge
+        # are gone from /var/cache/binhost by the time the emerge exits.
+        # Trace the unlink/rename syscalls (strace -f) and poll the bcache
+        # state every 0.2s to find which process removes the files and when.
+        docker exec gentoo emerge --getbinpkg -q dev-debug/strace 2>&1 | tail -2 || echo "strace unavailable"
+        docker exec -d gentoo bash -c 'rm -f /tmp/bcpoll.log; while :; do echo "$(date +%s) $(find /var/cache/binhost -type f 2>/dev/null | sed "s|^/var/cache/binhost/||" | tr "\n" " ")"; sleep 0.2; done >> /tmp/bcpoll.log'
+        if docker exec gentoo command -v strace > /dev/null 2>&1; then
+          tr="strace -f -tt -e trace=unlink,unlinkat,rename,renameat,renameat2,link,linkat -o /tmp/bctrace.log"
+        else
+          tr=""
+        fi
         rc=0
-        timeout 25m docker exec gentoo \
-          emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
-          ${{ inputs.atom }} 2>&1 | tee deps.log || rc=$?
+        timeout 25m docker exec -e ATOM="${{ inputs.atom }}" gentoo \
+          bash -c "$tr emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \"\$ATOM\"" 2>&1 | tee deps.log || rc=$?
+        docker exec gentoo bash -c 'pkill -f "sleep 0.2" 2>/dev/null || true'
+        docker cp gentoo:/tmp/bctrace.log bctrace.log 2>/dev/null || true
+        docker cp gentoo:/tmp/bcpoll.log bcpoll.log 2>/dev/null || true
         if [[ $rc -eq 124 ]]; then
           echo "dependency build timed out, the Build step continues it" >&2
           tail -40 deps.log
@@ -127,6 +140,18 @@ runs:
         else
           echo "dependencies installed"
         fi
+
+    # TEMP DIAGNOSTIC (bcache wipe): the strace/poll logs from the deps emerge
+    - name: Upload bcache diagnostics
+      if: always() && hashFiles('bctrace.log', 'bcpoll.log')
+      uses: actions/upload-artifact@v7
+      with:
+        name: bcache-diag-${{ inputs.job }}
+        path: |
+          bctrace.log
+          bcpoll.log
+        retention-days: 3
+        overwrite: true
 
     # the binhost fetches of the deps emerge sit in /var/cache/binhost; the
     # long Build window that follows empties the bcache (seen on both the
