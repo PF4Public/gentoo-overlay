@@ -1,0 +1,161 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Fri, 6 May 2022 14:27:17 +0000
+Subject: Add webRTC site settings
+
+Requires patch: Content-settings-infrastructure.patch
+
+Original License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
+---
+ .../strings/bromite_content_settings/webrtc.grdp   | 27 ++++++++++++++++++++++
+ .../browser/bromite_content_settings/webrtc.inc    | 22 ++++++++++++++++++
+ .../common/bromite_content_settings/WEBRTC.inc     |  1 +
+ .../peer_connection_dependency_factory.cc          |  6 +++++
+ .../modules/peerconnection/rtc_rtp_receiver.cc     | 11 +++++++++
+ .../modules/peerconnection/rtc_rtp_sender.cc       | 11 +++++++++
+ 6 files changed, 78 insertions(+)
+
+diff --git a/components/browser_ui/strings/bromite_content_settings/webrtc.grdp b/components/browser_ui/strings/bromite_content_settings/webrtc.grdp
+new file mode 100644
+--- /dev/null
++++ b/components/browser_ui/strings/bromite_content_settings/webrtc.grdp
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<grit-part>
++  <message name="IDS_SITE_SETTINGS_TYPE_WEBRTC" desc="The label used for webrtc site settings controls." formatter_data="android_java">
++    WebRTC
++  </message>
++  <message name="IDS_SITE_SETTINGS_TYPE_WEBRTC_MID_SENTENCE" desc="The label used for webrtc site settings controls when used mid-sentence." formatter_data="android_java">
++    webRTC
++  </message>
++  <message name="IDS_SETTINGS_SITE_SETTINGS_WEBRTC_DESCRIPTION" desc="Description of the WebRTC content setting." formatter_data="android_java">
++    Enable WebRTC, a JavaScript API for real-time communication and direct peer-to-peer communication
++  </message>
++  <message name="IDS_WEBRTC_PERMISSION_TITLE" desc="Title of the permission to use webrtc [CHAR-LIMIT=32]" formatter_data="android_java">
++    WebRTC
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_CATEGORY_WEBRTC_ENABLED" desc="Summary text explaining that webrtc is full enabled." formatter_data="android_java">
++    Enabled
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_CATEGORY_WEBRTC_DISABLED" desc="Summary text explaining that webrtc is full disabled." formatter_data="android_java">
++    Disabled
++  </message>
++  <message name="IDS_SETTINGS_SITE_SETTINGS_WEBRTC_ALLOWED_EXCEPTIONS" desc="Label for the allowed exceptions site list of the WebRTC setting.">
++    Allowed to use WebRTC
++  </message>
++  <message name="IDS_SETTINGS_SITE_SETTINGS_WEBRTC_BLOCKED_EXCEPTIONS" desc="Label for the blocked exceptions site list of the WebRTC setting.">
++    Not allowed to use WebRTC
++  </message>
++</grit-part>
+diff --git a/components/content_settings/core/browser/bromite_content_settings/webrtc.inc b/components/content_settings/core/browser/bromite_content_settings/webrtc.inc
+new file mode 100644
+--- /dev/null
++++ b/components/content_settings/core/browser/bromite_content_settings/webrtc.inc
+@@ -0,0 +1,22 @@
++  Register(ContentSettingsType::WEBRTC, "webrtc", CONTENT_SETTING_BLOCK,
++           WebsiteSettingsInfo::SYNCABLE,
++           /*allowlisted_schemes=*/{},
++           /*valid_settings=*/{CONTENT_SETTING_ALLOW,
++                               CONTENT_SETTING_BLOCK},
++           WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
++           WebsiteSettingsRegistry::ALL_PLATFORMS,
++           ContentSettingsInfo::INHERIT_IN_INCOGNITO,
++           PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_AND_INSECURE_ORIGINS);
++
++  content_settings::WebsiteSettingsRegistry::GetInstance()
++    ->GetMutable(ContentSettingsType::WEBRTC)
++    ->set_show_into_info_page()
++    .set_desktop_ui()
++    .set_is_renderer_content_setting()
++    .set_title_ui(IDS_SITE_SETTINGS_TYPE_WEBRTC)
++    .set_description_ui(IDS_SETTINGS_SITE_SETTINGS_WEBRTC_DESCRIPTION)
++    .set_allowed_ui(IDS_WEBSITE_SETTINGS_CATEGORY_WEBRTC_ENABLED)
++    .set_blocked_ui(IDS_WEBSITE_SETTINGS_CATEGORY_WEBRTC_DISABLED)
++    .set_allowed_exceptions_ui(IDS_SETTINGS_SITE_SETTINGS_WEBRTC_ALLOWED_EXCEPTIONS)
++    .set_blocked_exceptions_ui(IDS_SETTINGS_SITE_SETTINGS_WEBRTC_BLOCKED_EXCEPTIONS)
++    .set_mid_sentence_ui(IDS_SITE_SETTINGS_TYPE_WEBRTC_MID_SENTENCE);
+diff --git a/components/content_settings/core/common/bromite_content_settings/WEBRTC.inc b/components/content_settings/core/common/bromite_content_settings/WEBRTC.inc
+new file mode 100644
+--- /dev/null
++++ b/components/content_settings/core/common/bromite_content_settings/WEBRTC.inc
+@@ -0,0 +1 @@
++  WEBRTC,
+diff --git a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+--- a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
++++ b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+@@ -48,6 +48,7 @@
+ #include "mojo/public/cpp/bindings/remote.h"
+ #include "net/net_buildflags.h"
+ #include "services/network/public/cpp/features.h"
++#include "third_party/blink/public/platform/web_content_settings_client.h"
+ #include "services/network/public/cpp/ip_address_space_util.h"
+ #include "services/network/public/mojom/ip_address_space.mojom-shared.h"
+ #include "third_party/abseil-cpp/absl/functional/any_invocable.h"
+@@ -1088,6 +1089,11 @@ PeerConnectionDependencyFactory::CreatePortAllocator(
+       // |request_multiple_routes|. Whether local IP addresses could be
+       // collected depends on if mic/camera permission is granted for this
+       // origin.
++      blink::WebContentSettingsClient* settings = web_frame->GetContentSettingsClient();
++      if (settings && settings->AllowContentSetting(ContentSettingsType::WEBRTC, false)) {
++        webrtc_ip_handling_policy = mojom::blink::WebRtcIpHandlingPolicy::kDefault;
++      }
++
+       switch (webrtc_ip_handling_policy) {
+         // TODO(guoweis): specify the flag of disabling local candidate
+         // collection when webrtc is updated.
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_rtp_receiver.cc b/third_party/blink/renderer/modules/peerconnection/rtc_rtp_receiver.cc
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_rtp_receiver.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_rtp_receiver.cc
+@@ -12,6 +12,9 @@
+ #include <string>
+ #include <utility>
+ 
++#include "third_party/blink/public/platform/web_content_settings_client.h"
++#include "third_party/blink/public/web/web_local_frame.h"
++#include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "base/check.h"
+ #include "base/check_op.h"
+ #include "base/location.h"
+@@ -308,6 +311,14 @@ RTCRtpCapabilities* RTCRtpReceiver::getCapabilities(ScriptState* state,
+   if (kind != "audio" && kind != "video")
+     return nullptr;
+ 
++  LocalDOMWindow* window = To<LocalDOMWindow>(ExecutionContext::From(state));
++  auto* web_frame =
++      static_cast<WebLocalFrame*>(WebFrame::FromCoreFrame(window->GetFrame()));
++  blink::WebContentSettingsClient* settings = web_frame->GetContentSettingsClient();
++  if (settings && !settings->AllowContentSetting(ContentSettingsType::WEBRTC, false)) {
++    return nullptr;
++  }
++
+   RTCRtpCapabilities* capabilities = RTCRtpCapabilities::Create();
+   capabilities->setCodecs(HeapVector<Member<RTCRtpCodecCapability>>());
+   capabilities->setHeaderExtensions(
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_rtp_sender.cc b/third_party/blink/renderer/modules/peerconnection/rtc_rtp_sender.cc
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_rtp_sender.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_rtp_sender.cc
+@@ -17,6 +17,9 @@
+ #include "base/check_op.h"
+ #include "base/feature_list.h"
+ #include "base/location.h"
++#include "third_party/blink/public/platform/web_content_settings_client.h"
++#include "third_party/blink/public/web/web_local_frame.h"
++#include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "base/logging.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/metrics/histogram_macros.h"
+@@ -1078,6 +1081,14 @@ RTCRtpCapabilities* RTCRtpSender::getCapabilities(ScriptState* state,
+   if (kind != "audio" && kind != "video")
+     return nullptr;
+ 
++  LocalDOMWindow* window = To<LocalDOMWindow>(ExecutionContext::From(state));
++  auto* web_frame =
++      static_cast<WebLocalFrame*>(WebFrame::FromCoreFrame(window->GetFrame()));
++  blink::WebContentSettingsClient* settings = web_frame->GetContentSettingsClient();
++  if (settings && !settings->AllowContentSetting(ContentSettingsType::WEBRTC, false)) {
++    return nullptr;
++  }
++
+   RTCRtpCapabilities* capabilities = RTCRtpCapabilities::Create();
+   capabilities->setCodecs(HeapVector<Member<RTCRtpCodecCapability>>());
+   capabilities->setHeaderExtensions(

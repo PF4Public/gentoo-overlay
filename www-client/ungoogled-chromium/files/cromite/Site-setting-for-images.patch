@@ -1,0 +1,320 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Tue, 5 Oct 2021 08:38:52 +0000
+Subject: Site setting for images
+
+Original License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
+Require: Content-settings-infrastructure.patch
+---
+ .../strings/bromite_content_settings/images.grdp   | 23 ++++++++++++++++++++++
+ .../browser/bromite_content_settings/images.inc    |  6 ++++++
+ .../core/browser/content_settings_registry.cc      |  3 +--
+ .../renderer/content_settings_agent_impl.cc        | 15 ++++++++++++++
+ .../renderer/content_settings_agent_impl.h         |  2 ++
+ .../public/platform/web_content_settings_client.h  |  5 +++++
+ .../blink/renderer/core/frame/local_frame.cc       | 13 ------------
+ .../blink/renderer/core/frame/local_frame.h        |  6 ------
+ .../blink/renderer/core/html/image_document.cc     |  9 ++++++++-
+ .../renderer/core/loader/frame_fetch_context.cc    | 14 ++++++-------
+ .../renderer/core/loader/frame_fetch_context.h     |  2 +-
+ third_party/blink/renderer/core/page/page.cc       |  5 ++---
+ .../renderer/platform/loader/fetch/fetch_context.h |  2 +-
+ .../platform/loader/fetch/resource_fetcher.cc      | 17 ++++++++++++++--
+ .../platform/loader/fetch/resource_fetcher.h       |  2 ++
+ 15 files changed, 87 insertions(+), 37 deletions(-)
+
+diff --git a/components/browser_ui/strings/bromite_content_settings/images.grdp b/components/browser_ui/strings/bromite_content_settings/images.grdp
+new file mode 100644
+--- /dev/null
++++ b/components/browser_ui/strings/bromite_content_settings/images.grdp
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<grit-part>
++<if expr="is_android">
++  <message name="IDS_SITE_SETTINGS_TYPE_IMAGES" desc="The label used for images site settings controls." formatter_data="android_java">
++    Images
++  </message>
++  <message name="IDS_SITE_SETTINGS_TYPE_IMAGES_MID_SENTENCE" desc="The label used for images site settings controls when used mid-sentence." formatter_data="android_java">
++    Images
++  </message>
++</if>
++  <message name="IDS_IMAGES_PERMISSION_TITLE" desc="Title of the permission to show images [CHAR-LIMIT=32]" formatter_data="android_java">
++    Images
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_ADD_SITE_DESCRIPTION_IMAGES" desc="The description for the allow Images on website dialog." formatter_data="android_java">
++    Allow images on websites you specify while blocking them for the rest of the web
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_CATEGORY_IMAGES_ENABLED" desc="Summary text explaining that sites are allowed to load images." formatter_data="android_java">
++    Allow sites to load images
++  </message>
++  <message name="IDS_WEBSITE_SETTINGS_CATEGORY_IMAGES_DISABLED" desc="Summary text explaining that sites are not allowed to load images." formatter_data="android_java">
++    Disallow sites to load images
++  </message>
++</grit-part>
+diff --git a/components/content_settings/core/browser/bromite_content_settings/images.inc b/components/content_settings/core/browser/bromite_content_settings/images.inc
+new file mode 100644
+--- /dev/null
++++ b/components/content_settings/core/browser/bromite_content_settings/images.inc
+@@ -0,0 +1,6 @@
++  content_settings::WebsiteSettingsRegistry::GetInstance()
++    ->GetMutable(ContentSettingsType::IMAGES)
++    ->set_show_into_info_page()
++    .set_is_renderer_content_setting()
++    .set_title_ui(IDS_SITE_SETTINGS_TYPE_IMAGES)
++    .set_mid_sentence_ui(IDS_SITE_SETTINGS_TYPE_IMAGES_MID_SENTENCE);
+diff --git a/components/content_settings/core/browser/content_settings_registry.cc b/components/content_settings/core/browser/content_settings_registry.cc
+--- a/components/content_settings/core/browser/content_settings_registry.cc
++++ b/components/content_settings/core/browser/content_settings_registry.cc
+@@ -106,8 +106,7 @@ void ContentSettingsRegistry::Init() {
+             kChromeUIUntrustedScheme},
+            /*valid_settings=*/{CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+-           WebsiteSettingsRegistry::DESKTOP |
+-               WebsiteSettingsRegistry::PLATFORM_ANDROID,
++           WebsiteSettingsRegistry::DESKTOP | WebsiteSettingsRegistry::PLATFORM_ANDROID,
+            ContentSettingsInfo::INHERIT_IN_INCOGNITO,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_AND_INSECURE_ORIGINS);
+ 
+diff --git a/components/content_settings/renderer/content_settings_agent_impl.cc b/components/content_settings/renderer/content_settings_agent_impl.cc
+--- a/components/content_settings/renderer/content_settings_agent_impl.cc
++++ b/components/content_settings/renderer/content_settings_agent_impl.cc
+@@ -416,6 +416,21 @@ bool ContentSettingsAgentImpl::AllowStorageAccessSync(
+   return result;
+ }
+ 
++bool ContentSettingsAgentImpl::AllowImage(bool enabled_per_settings,
++                                          const WebURL& image_url) {
++  bool allow = enabled_per_settings;
++  if (enabled_per_settings) {
++    allow = allow || IsAllowlistedForContentSettings();
++    if (content_setting_rules_) {
++      allow = AllowContentSetting(ContentSettingsType::IMAGES,
++                                  image_url, enabled_per_settings);
++    }
++  }
++  if (!allow)
++    DidBlockContentType(ContentSettingsType::IMAGES);
++  return allow;
++}
++
+ bool ContentSettingsAgentImpl::AllowReadFromClipboard() {
+   return delegate_->AllowReadFromClipboard();
+ }
+diff --git a/components/content_settings/renderer/content_settings_agent_impl.h b/components/content_settings/renderer/content_settings_agent_impl.h
+--- a/components/content_settings/renderer/content_settings_agent_impl.h
++++ b/components/content_settings/renderer/content_settings_agent_impl.h
+@@ -83,6 +83,8 @@ class ContentSettingsAgentImpl
+   void AllowStorageAccess(StorageType storage_type,
+                           base::OnceCallback<void(bool)> callback) override;
+   bool AllowStorageAccessSync(StorageType type) override;
++  bool AllowImage(bool enabled_per_settings,
++                  const blink::WebURL& image_url) override;
+   bool AllowReadFromClipboard() override;
+   bool AllowWriteToClipboard() override;
+   void DidNotAllowImage() override;
+diff --git a/third_party/blink/public/platform/web_content_settings_client.h b/third_party/blink/public/platform/web_content_settings_client.h
+--- a/third_party/blink/public/platform/web_content_settings_client.h
++++ b/third_party/blink/public/platform/web_content_settings_client.h
+@@ -55,6 +55,11 @@ class WebContentSettingsClient {
+     return enabled_per_settings;
+   }
+ 
++  // Controls whether images are allowed for this frame.
++  virtual bool AllowImage(bool enabled_per_settings, const WebURL& image_url) {
++    return enabled_per_settings;
++  }
++
+   // Controls whether insecure scripts are allowed to execute for this frame.
+   virtual bool AllowRunningInsecureContent(bool enabled_per_settings,
+                                            const WebURL&) {
+diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
+--- a/third_party/blink/renderer/core/frame/local_frame.cc
++++ b/third_party/blink/renderer/core/frame/local_frame.cc
+@@ -4456,19 +4456,6 @@ bool LocalFrame::IsSameOrigin() {
+   return security_origin->IsSameOriginWith(top_security_origin);
+ }
+ 
+-bool LocalFrame::ImagesEnabled() {
+-  DCHECK(!IsDetached());
+-  // If this is called in the middle of detach, GetDocumentLoader() might
+-  // already be nullptr.
+-  if (!loader_.GetDocumentLoader()) {
+-    return false;
+-  }
+-  bool allow_image_renderer = GetSettings()->GetImagesEnabled();
+-  bool allow_image_content_setting =
+-      loader_.GetDocumentLoader()->GetContentSettings()->allow_image;
+-  return allow_image_renderer && allow_image_content_setting;
+-}
+-
+ bool LocalFrame::ScriptEnabled() {
+   DCHECK(!IsDetached());
+   // If this is called in the middle of detach, GetDocumentLoader() might
+diff --git a/third_party/blink/renderer/core/frame/local_frame.h b/third_party/blink/renderer/core/frame/local_frame.h
+--- a/third_party/blink/renderer/core/frame/local_frame.h
++++ b/third_party/blink/renderer/core/frame/local_frame.h
+@@ -981,12 +981,6 @@ class CORE_EXPORT LocalFrame final
+     return *v8_local_compile_hints_producer_;
+   }
+ 
+-  // Returns whether images are allowed to load for the current frame. This is a
+-  // convenience method that checks both renderer content settings and frame
+-  // settings.
+-  // Can only be called while the frame is not detached.
+-  bool ImagesEnabled();
+-
+   // Returns whether script is allowed to run for the current frame. This is a
+   // convenience method that checks both renderer content settings and frame
+   // settings.
+diff --git a/third_party/blink/renderer/core/html/image_document.cc b/third_party/blink/renderer/core/html/image_document.cc
+--- a/third_party/blink/renderer/core/html/image_document.cc
++++ b/third_party/blink/renderer/core/html/image_document.cc
+@@ -146,7 +146,14 @@ void ImageDocumentParser::AppendBytes(base::span<const uint8_t> data) {
+     return;
+ 
+   LocalFrame* frame = GetDocument()->GetFrame();
+-  bool allow_image = frame->ImagesEnabled();
++  Settings* settings = frame->GetSettings();
++  bool allow_image_renderer = !settings || settings->GetImagesEnabled();
++  bool allow_image_content_setting = false;
++  if (auto* client = frame->GetContentSettingsClient()) {
++    allow_image_content_setting = client->AllowImage(allow_image_renderer,
++      GetDocument()->Url());
++  }
++  bool allow_image = allow_image_renderer && allow_image_content_setting;
+   if (!allow_image) {
+     auto* client = frame->GetContentSettingsClient();
+     if (client) {
+diff --git a/third_party/blink/renderer/core/loader/frame_fetch_context.cc b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
+--- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc
++++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
+@@ -314,6 +314,7 @@ ResourceFetcher* FrameFetchContext::CreateFetcherForCommittedDocument(
+   fetcher->SetResourceLoadObserver(
+       MakeGarbageCollected<ResourceLoadObserverForFrame>(
+           loader, document, fetcher->GetProperties()));
++  fetcher->SetImagesEnabled(frame->GetSettings()->GetImagesEnabled());
+   fetcher->SetAutoLoadImages(
+       frame->GetSettings()->GetLoadsImagesAutomatically());
+   fetcher->SetEarlyHintsPreloadedResources(
+@@ -517,16 +518,13 @@ void FrameFetchContext::AddResourceTiming(
+       ->AddResourceTiming(std::move(info), initiator_type);
+ }
+ 
+-bool FrameFetchContext::AllowImage() const {
++bool FrameFetchContext::AllowImage(bool images_enabled, const KURL& url) const {
+   if (GetResourceFetcherProperties().IsDetached()) {
+-    return true;
++    return images_enabled;
+   }
+-
+-  bool images_enabled = GetFrame()->ImagesEnabled();
+-  if (!images_enabled) {
+-    if (auto* settings_client = GetContentSettingsClient()) {
+-      settings_client->DidNotAllowImage();
+-    }
++  if (auto* settings_client = GetContentSettingsClient()) {
++    images_enabled = settings_client->AllowImage(images_enabled, url);
++    if (!images_enabled) settings_client->DidNotAllowImage();
+   }
+   return images_enabled;
+ }
+diff --git a/third_party/blink/renderer/core/loader/frame_fetch_context.h b/third_party/blink/renderer/core/loader/frame_fetch_context.h
+--- a/third_party/blink/renderer/core/loader/frame_fetch_context.h
++++ b/third_party/blink/renderer/core/loader/frame_fetch_context.h
+@@ -96,7 +96,7 @@ class CORE_EXPORT FrameFetchContext final : public BaseFetchContext,
+ 
+   void AddResourceTiming(mojom::blink::ResourceTimingInfoPtr,
+                          const AtomicString& initiator_type) override;
+-  bool AllowImage() const override;
++  bool AllowImage(bool images_enabled, const KURL&) const override;
+ 
+   void CheckGuardrailsPolicyForAssetSize(GuardrailPolicyAssetType asset_type,
+                                          size_t bytes,
+diff --git a/third_party/blink/renderer/core/page/page.cc b/third_party/blink/renderer/core/page/page.cc
+--- a/third_party/blink/renderer/core/page/page.cc
++++ b/third_party/blink/renderer/core/page/page.cc
+@@ -1029,9 +1029,8 @@ void Page::SettingsChanged(ChangeType change_type) {
+       for (Frame* frame = MainFrame(); frame;
+            frame = frame->Tree().TraverseNext()) {
+         if (auto* local_frame = DynamicTo<LocalFrame>(frame)) {
+-          // Notify the fetcher that the image loading setting has changed,
+-          // which may cause previously deferred requests to load.
+-          local_frame->GetDocument()->Fetcher()->ReloadImagesIfNotDeferred();
++          local_frame->GetDocument()->Fetcher()->SetImagesEnabled(
++              GetSettings().GetImagesEnabled());
+           local_frame->GetDocument()->Fetcher()->SetAutoLoadImages(
+               GetSettings().GetLoadsImagesAutomatically());
+         }
+diff --git a/third_party/blink/renderer/platform/loader/fetch/fetch_context.h b/third_party/blink/renderer/platform/loader/fetch/fetch_context.h
+--- a/third_party/blink/renderer/platform/loader/fetch/fetch_context.h
++++ b/third_party/blink/renderer/platform/loader/fetch/fetch_context.h
+@@ -116,7 +116,7 @@ class PLATFORM_EXPORT FetchContext : public GarbageCollected<FetchContext> {
+ 
+   virtual void AddResourceTiming(mojom::blink::ResourceTimingInfoPtr,
+                                  const AtomicString& initiator_type);
+-  virtual bool AllowImage() const { return false; }
++  virtual bool AllowImage(bool, const KURL&) const { return false; }
+   virtual std::optional<ResourceRequestBlockedReason> CanRequest(
+       ResourceType,
+       const ResourceRequest&,
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
+@@ -836,6 +836,7 @@ ResourceFetcher::ResourceFetcher(const ResourceFetcherInit& init)
+       blob_registry_remote_(init.context_lifecycle_notifier),
+       context_lifecycle_notifier_(init.context_lifecycle_notifier),
+       auto_load_images_(true),
++      images_enabled_(true),
+       allow_stale_resources_(false),
+       image_fetched_(false) {
+   InstanceCounters::IncrementCounter(InstanceCounters::kResourceFetcherCounter);
+@@ -2086,7 +2087,7 @@ bool ResourceFetcher::IsImageResourceDisallowedToBeReused(
+     return false;
+   }
+ 
+-  return !Context().AllowImage();
++  return !Context().AllowImage(images_enabled_, existing_resource.Url());
+ }
+ 
+ ResourceFetcher::RevalidationPolicy
+@@ -2339,8 +2340,20 @@ void ResourceFetcher::SetAutoLoadImages(bool enable) {
+   ReloadImagesIfNotDeferred();
+ }
+ 
++void ResourceFetcher::SetImagesEnabled(bool enable) {
++  if (enable == images_enabled_)
++    return;
++
++  images_enabled_ = enable;
++
++  if (!images_enabled_)
++    return;
++
++  ReloadImagesIfNotDeferred();
++}
++
+ bool ResourceFetcher::ShouldDeferImageLoad(const KURL& url) const {
+-  return !Context().AllowImage() ||
++  return !Context().AllowImage(images_enabled_, url) ||
+          (!auto_load_images_ && !url.ProtocolIsData());
+ }
+ 
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.h
+@@ -235,6 +235,7 @@ class PLATFORM_EXPORT ResourceFetcher
+   bool StartLoad(Resource*, bool is_potentially_unused_preload = false);
+ 
+   void SetAutoLoadImages(bool);
++  void SetImagesEnabled(bool);
+ 
+   FetchContext& Context() const;
+   void ClearContext();
+@@ -759,6 +760,7 @@ class PLATFORM_EXPORT ResourceFetcher
+   bool is_in_request_resource_ = false;
+ 
+   bool auto_load_images_ : 1;
++  bool images_enabled_ : 1;
+   bool allow_stale_resources_ : 1;
+   bool image_fetched_ : 1;
+   bool stale_while_revalidate_enabled_ : 1;

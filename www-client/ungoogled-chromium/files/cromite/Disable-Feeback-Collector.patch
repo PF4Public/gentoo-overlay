@@ -1,0 +1,35 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Sat, 22 Jul 2023 13:58:40 +0000
+Subject: Disable Feeback Collector
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/browser/feedback/BUILD.gn | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/feedback/BUILD.gn b/chrome/browser/feedback/BUILD.gn
+--- a/chrome/browser/feedback/BUILD.gn
++++ b/chrome/browser/feedback/BUILD.gn
+@@ -26,10 +26,10 @@ source_set("feedback") {
+     "//google_apis",
+   ]
+   if (is_android) {
+-    sources += [
+-      "android/family_info_feedback_source.cc",
+-      "android/family_info_feedback_source.h",
+-    ]
++    # sources += [
++    #   "android/family_info_feedback_source.cc",
++    #   "android/family_info_feedback_source.h",
++    # ]
+     public_deps += [
+       "//components/supervised_user/core/browser",
+       "//components/supervised_user/core/browser:fetcher",
+@@ -124,7 +124,6 @@ source_set("feedback_impl") {
+       "//chrome/browser/devtools",
+       "//chrome/browser/extensions",
+       "//chrome/browser/feedback/report_unsafe_site",
+-      "//chrome/browser/google",
+       "//chrome/browser/metrics",
+       "//chrome/browser/performance_manager/public/user_tuning",
+       "//chrome/browser/profiles:profile_manager",

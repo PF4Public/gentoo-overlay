@@ -1,0 +1,484 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Fri, 9 Jun 2023 15:11:46 +0000
+Subject: bromite build utils
+
+---
+ build/bromite/bromite_utils.gni              |  79 ++++++++++++++++++++
+ build/bromite/gyp/cpp_bromite_include.py     |  35 +++++++++
+ build/bromite/gyp/cpp_bromite_include.pydeps |   9 +++
+ build/bromite/gyp/java_bromite_impl.py       | 107 +++++++++++++++++++++++++++
+ build/bromite/gyp/java_bromite_impl.pydeps   |   9 +++
+ build/config/BUILDCONFIG.gn                  |   2 +
+ chrome/browser/flags/BUILD.gn                |   8 +-
+ mojo/public/tools/mojom/mojom_parser.py      |  26 ++++++-
+ tools/grit/grit/grd_reader.py                |  27 +++++--
+ tools/grit/grit_rule.gni                     |   2 +-
+ tools/grit/preprocess_if_expr.py             |  32 +++++++-
+ 11 files changed, 324 insertions(+), 12 deletions(-)
+
+diff --git a/build/bromite/bromite_utils.gni b/build/bromite/bromite_utils.gni
+new file mode 100644
+--- /dev/null
++++ b/build/bromite/bromite_utils.gni
+@@ -0,0 +1,79 @@
++import("//build/config/python.gni")
++
++# generates the file specified in ouput_file containing
++# the inclusion of all .inc files found in the folder
++# specified
++#
++# Parameters
++#   directories (required)
++#       A list of folders from which to extract the .inc files
++#
++#   output_file (required)
++#       The name of the include file to be generated
++#
++# Example
++#
++# cpp_bromite_include("bromite_content_settings") {
++#   directories = [ "bromite_content_settings/placeholder.txt" ]
++#   output_file = "bromite_content_settings.inc"
++# }
++#
++template("cpp_bromite_include") {
++  action_with_pydeps(target_name) {
++    forward_variables_from(invoker,
++                           TESTONLY_AND_VISIBILITY + [
++                                 "deps",
++                                 "inputs",
++                               ])
++    script = "//build/bromite/gyp/cpp_bromite_include.py"
++
++    _rebased_directories = rebase_path(invoker.inputs, root_build_dir)
++    _output = "$target_gen_dir/" + invoker.output_file
++    _output_rebased = rebase_path(_output)
++
++    args = [
++      "--output=$_output_rebased",
++    ]
++    args += _rebased_directories
++
++    outputs = [ _output ]
++  }
++}
++
++# allows the generation of the java file needed for
++# the inclusion of the defined site settings
++# in separate files
++# used by content settings patch
++template("java_bromite_impl") {
++  action_with_pydeps(target_name) {
++    forward_variables_from(invoker,
++                           TESTONLY_AND_VISIBILITY + [
++                                 "deps",
++                                 "inputs",
++                                 "namespace",
++                                 "static_classes",
++                               ])
++    script = "//build/bromite/gyp/java_bromite_impl.py"
++    namespace = ""
++    static_classes = false
++
++    _srcjar_path = "${target_gen_dir}/${target_name}.srcjar"
++    _rebased_srcjar_path = rebase_path(_srcjar_path, root_build_dir)
++    _rebased_directories = rebase_path(invoker.inputs, root_build_dir)
++    _rebased_template = rebase_path(invoker.template, root_build_dir)
++    _namespace = invoker.namespace
++    _static_classes = invoker.static_classes
++
++    args = [
++      "--srcjar=$_rebased_srcjar_path",
++      "--template=$_rebased_template",
++      "--namespace=$_namespace",
++    ]
++    if (_static_classes) {
++      args += [ "--static_classes", ]
++    }
++    args += _rebased_directories
++
++    outputs = [ _srcjar_path ]
++  }
++}
+diff --git a/build/bromite/gyp/cpp_bromite_include.py b/build/bromite/gyp/cpp_bromite_include.py
+new file mode 100644
+--- /dev/null
++++ b/build/bromite/gyp/cpp_bromite_include.py
+@@ -0,0 +1,35 @@
++#!/usr/bin/env python3
++
++import argparse
++import os
++import re
++import sys
++
++def _Main(argv):
++  parser = argparse.ArgumentParser()
++
++  parser.add_argument('--output',
++                      required=True,
++                      help='The path at which to generate the .inc file')
++
++  parser.add_argument(
++      'inputs', nargs='+', help='Input folder(s)', metavar='INPUTFILE')
++  args = parser.parse_args(argv)
++
++  for include_file in args.inputs:
++    directory = os.path.abspath(os.path.dirname(include_file))
++    files = []
++    for root, dirs, directory_files in os.walk(directory):
++      for directory_file in sorted(directory_files):
++        files.append(os.path.join(directory, directory_file))
++
++    files = [f for f in files if f.endswith('.inc')]
++
++  with open(args.output, 'w') as f:
++    for file in files:
++      f.write("#include \"" + file + "\"\n")
++    f.write("\n")
++
++
++if __name__ == '__main__':
++  _Main(sys.argv[1:])
+diff --git a/build/bromite/gyp/cpp_bromite_include.pydeps b/build/bromite/gyp/cpp_bromite_include.pydeps
+new file mode 100644
+--- /dev/null
++++ b/build/bromite/gyp/cpp_bromite_include.pydeps
+@@ -0,0 +1,9 @@
++# Generated by running:
++#   build/print_python_deps.py --root build/bromite/gyp --output build/bromite/gyp/cpp_bromite_include.pydeps build/bromite/gyp/cpp_bromite_include.py
++../../action_helpers.py
++../../android/gyp/util/__init__.py
++../../android/gyp/util/build_utils.py
++../../android/gyp/util/java_cpp_utils.py
++../../gn_helpers.py
++../../zip_helpers.py
++cpp_bromite_include.py
+diff --git a/build/bromite/gyp/java_bromite_impl.py b/build/bromite/gyp/java_bromite_impl.py
+new file mode 100644
+--- /dev/null
++++ b/build/bromite/gyp/java_bromite_impl.py
+@@ -0,0 +1,107 @@
++#!/usr/bin/env python3
++
++import argparse
++import os
++import re
++import sys
++import zipfile
++
++sys.path.append('build/android/gyp')
++sys.path.append('../../build/android/gyp')
++
++from util import build_utils
++from util import java_cpp_utils
++import action_helpers  # build_utils adds //build to sys.path.
++import zip_helpers
++
++def _GenerateOutput(template, source_paths, template_path, strings,
++                    namespace, static_classes):
++  description_template = """
++// This following string constants were inserted by
++//     {SCRIPT_NAME}
++// Directory
++//     {SOURCE_PATHS}
++// Template
++//     {TEMPLATE_PATH}
++
++"""
++  values = {
++      'SCRIPT_NAME': java_cpp_utils.GetScriptName(),
++      'SOURCE_PATHS': ',\n//    '.join(source_paths),
++      'TEMPLATE_PATH': template_path,
++  }
++  description = description_template.format(**values)
++
++  import_clause = '\n'.join(
++      ['import ' + namespace + '.' + f + ';' for f in strings])
++
++  if static_classes:
++    add_clause = '\n\t'.join(['\tadd(' + f + '.getInstance());' for f in strings])
++  else:
++    add_clause = '\n\t'.join(['\tadd(new ' + f + '());' for f in strings])
++
++  values = {
++      'DESCRIPTION': description,
++      'ADD_CLAUSE': add_clause,
++      'IMPORT_CLAUSE': import_clause,
++  }
++  return template.format(**values)
++
++
++def _Generate(source_paths, template_path, namespace, static_classes):
++  with open(template_path) as f:
++    lines = f.readlines()
++
++  template = ''.join(lines)
++  package, class_name = java_cpp_utils.ParseTemplateFile(template)
++  output_path = java_cpp_utils.GetJavaFilePath(package, class_name)
++  strings = []
++
++  for directory in source_paths:
++    if not directory.endswith('include_all_directory.java'):
++      raise Exception("input path not ends with 'include_all_directory.java'")
++    for root, dirs, directory_files in os.walk(os.path.dirname(directory)):
++      for directory_file in sorted(directory_files):
++        strings.append(directory_file)
++
++  strings = [f.replace('.java', '') for f in strings
++             if not f.endswith('include_all_directory.java') and
++                not f.endswith('.java.tmpl') ]
++
++  output = _GenerateOutput(template, source_paths, template_path, strings,
++                           namespace, static_classes)
++
++  return output, output_path
++
++
++def _Main(argv):
++  parser = argparse.ArgumentParser()
++
++  parser.add_argument('--srcjar',
++                      required=True,
++                      help='The path at which to generate the .srcjar file')
++
++  parser.add_argument('--template',
++                      required=True,
++                      help='The template file with which to generate the Java '
++                      'class.')
++
++  parser.add_argument(
++      '--namespace', required=True, help='Output namespace')
++  parser.add_argument(
++      '--static_classes', action="store_true",
++      default=False,
++      help='True to use getInstance() method')
++  parser.add_argument(
++      'inputs', nargs='+', help='Input folder(s)', metavar='INPUTFILE')
++  args = parser.parse_args(argv)
++
++  with action_helpers.atomic_output(args.srcjar) as f:
++    with zipfile.ZipFile(f, 'w', zipfile.ZIP_STORED) as srcjar:
++      data, path = _Generate(args.inputs, args.template,
++                             args.namespace, args.static_classes)
++      zip_helpers.add_to_zip_hermetic(srcjar, path, data=data)
++
++
++if __name__ == '__main__':
++  _Main(sys.argv[1:])
+diff --git a/build/bromite/gyp/java_bromite_impl.pydeps b/build/bromite/gyp/java_bromite_impl.pydeps
+new file mode 100644
+--- /dev/null
++++ b/build/bromite/gyp/java_bromite_impl.pydeps
+@@ -0,0 +1,9 @@
++# Generated by running:
++#   build/print_python_deps.py --root build/bromite/gyp --output build/bromite/gyp/java_bromite_impl.pydeps build/bromite/gyp/java_bromite_impl.py
++../../action_helpers.py
++../../android/gyp/util/__init__.py
++../../android/gyp/util/build_utils.py
++../../android/gyp/util/java_cpp_utils.py
++../../gn_helpers.py
++../../zip_helpers.py
++java_bromite_impl.py
+diff --git a/build/config/BUILDCONFIG.gn b/build/config/BUILDCONFIG.gn
+--- a/build/config/BUILDCONFIG.gn
++++ b/build/config/BUILDCONFIG.gn
+@@ -891,3 +891,5 @@ if (is_component_build) {
+ set_defaults("component") {
+   configs = default_component_configs
+ }
++
++import("//build/bromite/bromite_utils.gni")
+diff --git a/chrome/browser/flags/BUILD.gn b/chrome/browser/flags/BUILD.gn
+--- a/chrome/browser/flags/BUILD.gn
++++ b/chrome/browser/flags/BUILD.gn
+@@ -8,7 +8,8 @@ import("//extensions/buildflags/buildflags.gni")
+ import("//third_party/jni_zero/jni_zero.gni")
+ 
+ android_library("java") {
+-  sources = [
++  sources = [ "android/java/src/org/chromium/chrome/browser/flags/CromiteNativeUtils.java" ]
++  sources += [
+     "android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureList.java",
+     "android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureMap.java",
+     "android/java/src/org/chromium/chrome/browser/flags/ChromeSessionState.java",
+@@ -43,7 +44,8 @@ java_flag_generator("java_flags") {
+ }
+ 
+ generate_jni("jni_headers") {
+-  sources = [
++  sources = [ "android/java/src/org/chromium/chrome/browser/flags/CromiteNativeUtils.java" ]
++  sources += [
+     "android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureMap.java",
+     "android/java/src/org/chromium/chrome/browser/flags/ChromeSessionState.java",
+   ]
+@@ -51,6 +53,8 @@ generate_jni("jni_headers") {
+ 
+ static_library("flags_android") {
+   sources = [
++    "android/cromite_native_utils.cc",
++    "android/cromite_native_utils.h",
+     "android/chrome_feature_list.h",
+     "android/chrome_session_state.cc",
+     "android/chrome_session_state.h",
+diff --git a/mojo/public/tools/mojom/mojom_parser.py b/mojo/public/tools/mojom/mojom_parser.py
+--- a/mojo/public/tools/mojom/mojom_parser.py
++++ b/mojo/public/tools/mojom/mojom_parser.py
+@@ -19,6 +19,7 @@ import os
+ import os.path
+ import sys
+ import traceback
++import re
+ from collections import defaultdict
+ 
+ from mojom.generate import module
+@@ -202,14 +203,33 @@ def _CollectAllowedImportsFromBuildMetadata(build_metadata_filename):
+   return allowed_imports
+ 
+ 
++def _ResolveInclude(mojom_abspath, input_root_paths):
++  mojom_abspath = _ResolveRelativeImportPath(mojom_abspath, mojom_abspath,
++                                             input_root_paths)
++  with open(mojom_abspath, encoding='utf-8') as f:
++    src = f.read()
++
++    lines = src.splitlines()
++    for idx, i in enumerate(lines):
++      if i.startswith("#include"):
++        include_file = re.findall(r'"([^"]*)"', i)[0]
++        if include_file.startswith("../../"):
++          include_file = include_file[6::]
++        lines[idx] = _ResolveInclude(include_file, input_root_paths)
++
++  return "\n".join(lines)
++
++
+ # multiprocessing helper.
+-def _ParseAstHelper(mojom_abspath, mojom_path, enabled_features):
++def _ParseAstHelper(mojom_abspath, mojom_path, enabled_features,
++                    input_root_paths):
+   with open(mojom_abspath, encoding='utf-8') as f:
++    src = _ResolveInclude(mojom_abspath, input_root_paths)
+     # Label the AST with the relative mojom_path, not the absolute path. This
+     # filename is baked into the serialized .mojom-module (via source
+     # locations), so an abspath would make the module vary by build root and
+     # break remote-cache hits for downstream bindings actions.
+-    ast = parser.Parse(f.read(), mojom_path)
++    ast = parser.Parse(src, mojom_path)
+     conditional_features.RemoveDisabledDefinitions(ast, enabled_features)
+     return mojom_abspath, ast
+ 
+@@ -335,7 +355,7 @@ def _ParseMojoms(
+ 
+   logging.info('Parsing %d .mojom into ASTs', len(mojom_files_to_parse))
+   map_args = (
+-    (mojom_abspath, mojom_path, enabled_features)
++    (mojom_abspath, mojom_path, enabled_features, input_root_paths)
+     for mojom_abspath, mojom_path in mojom_files_to_parse.items()
+   )
+   for mojom_abspath, ast in _Shard(_ParseAstHelper, map_args):
+diff --git a/tools/grit/grit/grd_reader.py b/tools/grit/grit/grd_reader.py
+--- a/tools/grit/grit/grd_reader.py
++++ b/tools/grit/grit/grd_reader.py
+@@ -106,11 +106,28 @@ class GrdContentHandler(xml.sax.handler.ContentHandler):
+         raise exception.FileNotFound(partname)
+       # Exceptions propagate to the handler in grd_reader.Parse().
+       oldsource = self.source
+-      try:
+-        self.source = partname
+-        xml.sax.parse(partname, GrdPartContentHandler(self))
+-      finally:
+-        self.source = oldsource
++      # modifies the behavior of
++      #    <part file="folder" />
++      # allowing the inclusion of all grdp files found in the folder
++      # specified.
++      # the file value must end with "/placeholder.txt"
++      if partname.endswith("/placeholder.txt"):
++        partname = os.path.dirname(partname)
++        for root, dirs, files in os.walk(partname):
++          for file in files:
++            filepath = os.path.join(partname, file)
++            if filepath.endswith(".grdp"):
++              try:
++                self.source = partname
++                xml.sax.parse(filepath, GrdPartContentHandler(self))
++              finally:
++                self.source = oldsource
++      else:
++        try:
++          self.source = partname
++          xml.sax.parse(partname, GrdPartContentHandler(self))
++        finally:
++          self.source = oldsource
+ 
+     if self.debug:
+       print("End parsing of element %s" % name)
+diff --git a/tools/grit/grit_rule.gni b/tools/grit/grit_rule.gni
+--- a/tools/grit/grit_rule.gni
++++ b/tools/grit/grit_rule.gni
+@@ -365,7 +365,7 @@ template("grit") {
+       _gritdeps_lines = read_file(invoker.gritdeps, "list lines")
+       _gritdeps_entries = filter_exclude(_gritdeps_lines, [ "#*" ])
+       inputs += rebase_path(_gritdeps_entries, ".", "//")
+-      deps += [ ":$_check_gritdeps_target" ]
++      #deps += [ ":$_check_gritdeps_target" ]
+     }
+   }
+ 
+diff --git a/tools/grit/preprocess_if_expr.py b/tools/grit/preprocess_if_expr.py
+--- a/tools/grit/preprocess_if_expr.py
++++ b/tools/grit/preprocess_if_expr.py
+@@ -8,6 +8,7 @@ import io
+ import json
+ import os
+ import sys
++import re
+ 
+ # For Node, EvaluateExpression
+ import grit.node.base
+@@ -74,6 +75,35 @@ def ExtensionForComments(input_file):
+     extension = '.html'
+   return extension
+ 
++def _extract_template_from_dir(html_file):
++  template = ''
++  directory = os.path.dirname(html_file)
++  for root, dirs, directory_files in os.walk(directory):
++    for directory_file in directory_files:
++      if directory_file.endswith(".html"):
++        template += _extract_template(os.path.join(directory, directory_file))
++
++  return template
++
++def _extract_template(html_file):
++  include_re = re.compile(r'^\s*<include\s*path="(.*)"\s*/>')
++  with io.open(html_file, encoding='utf-8', mode='r') as f:
++    lines = f.readlines()
++
++    template_lines = []
++    for line in lines:
++      include_line = include_re.match(line)
++      if include_line:
++        include_file = include_line.groups()[0]
++        file_to_include = os.path.join(os.path.dirname(html_file), include_file)
++        if file_to_include.endswith("placeholder.txt"):
++          line = _extract_template_from_dir(file_to_include)
++        else:
++          line = _extract_template(file_to_include)
++      template_lines.append(line)
++
++    template = ''.join(template_lines)
++    return template
+ 
+ def main(argv):
+   parser = argparse.ArgumentParser()
+@@ -98,7 +128,7 @@ def main(argv):
+     in_path = os.path.join(in_folder, input_file)
+     content = ""
+     with open(in_path, encoding='utf-8') as f:
+-      content = f.read()
++      content = _extract_template(in_path)
+ 
+     removal_comments_extension = None  # None means no removal comments
+     if args.enable_removal_comments:

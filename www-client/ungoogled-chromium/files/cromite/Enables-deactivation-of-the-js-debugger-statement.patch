@@ -1,0 +1,250 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Wed, 10 Jan 2024 13:42:27 +0000
+Subject: Enables deactivation of the js debugger statement
+
+enables a new option in the developer tools settings for
+deactivating the debugger javascript statement
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../src/front_end/core/sdk/DebuggerModel.ts             | 10 ++++++++++
+ .../src/front_end/generated/InspectorBackendCommands.ts |  4 ++++
+ .../src/front_end/generated/protocol-mapping.d.ts       |  4 ++++
+ .../src/front_end/generated/protocol-proxy-api.d.ts     |  2 ++
+ .../src/front_end/generated/protocol.ts                 |  4 ++++
+ .../src/front_end/panels/sources/sources-meta.ts        | 14 ++++++++++++++
+ .../public/devtools_protocol/browser_protocol.json      | 15 ++++++++++++---
+ v8/include/js_protocol.pdl                              |  4 ++++
+ v8/src/common/message-template.h                        |  1 +
+ v8/src/debug/debug-interface.cc                         |  5 +++++
+ v8/src/debug/debug-interface.h                          |  3 +++
+ v8/src/debug/debug.h                                    |  5 +++++
+ v8/src/inspector/v8-debugger-agent-impl.cc              |  8 ++++++++
+ v8/src/inspector/v8-debugger-agent-impl.h               |  1 +
+ v8/src/runtime/runtime-debug.cc                         | 17 +++++++++++++++--
+ 15 files changed, 92 insertions(+), 5 deletions(-)
+
+diff --git a/third_party/devtools-frontend/src/front_end/core/sdk/DebuggerModel.ts b/third_party/devtools-frontend/src/front_end/core/sdk/DebuggerModel.ts
+--- a/third_party/devtools-frontend/src/front_end/core/sdk/DebuggerModel.ts
++++ b/third_party/devtools-frontend/src/front_end/core/sdk/DebuggerModel.ts
+@@ -229,12 +229,14 @@ export class DebuggerModel extends SDKModel<EventTypes> {
+     this.#disableAsyncStackTracesSetting.addChangeListener(this.asyncStackTracesStateChanged, this);
+     this.#breakpointsActiveSetting = settings.resolve(breakpointsActiveSettingDescriptor);
+     this.#breakpointsActiveSetting.addChangeListener(this.breakpointsActiveChanged, this);
++    settings.moduleSetting('disableDebuggerStatement').addChangeListener(this.debuggerStatementChanged, this);
+     this.#skipAllPausesSetting = settings.resolve(skipAllPausesSettingDescriptor);
+     this.#skipAllPausesSetting.addChangeListener(this.skipAllPausesChanged, this);
+ 
+     this.#jsSourceMapsEnabledSetting = settings.resolve(jsSourceMapsEnabledSettingDescriptor);
+     this.#jsSourceMapsEnabledSetting.addChangeListener(this.jsSourceMapsStateChanged, this);
+     this.#sourceMapManager.setEnabled(this.#jsSourceMapsEnabledSetting.get());
++    this.debuggerStatementChanged();
+ 
+     if (!target.suspended()) {
+       void this.enableDebugger();
+@@ -449,6 +451,12 @@ export class DebuggerModel extends SDKModel<EventTypes> {
+     return this.agent.invoke_setAsyncCallStackDepth({maxDepth});
+   }
+ 
++  private debuggerStatementChanged(): Promise<Protocol.ProtocolResponseWithError> {
++    const settings = this.target().targetManager().settings;
++    const enabled = !settings.moduleSetting('disableDebuggerStatement').get();
++    return this.agent.invoke_setDebuggerStatementEnabled({enabled});
++  }
++
+   private breakpointsActiveChanged(): void {
+     void this.agent.invoke_setBreakpointsActive({active: this.#breakpointsActiveSetting.get()});
+   }
+@@ -958,6 +966,8 @@ export class DebuggerModel extends SDKModel<EventTypes> {
+     this.#pauseOnUncaughtExceptionSetting.removeChangeListener(this.pauseOnExceptionStateChanged, this);
+     this.#disableAsyncStackTracesSetting.removeChangeListener(this.asyncStackTracesStateChanged, this);
+     this.#breakpointsActiveSetting.removeChangeListener(this.breakpointsActiveChanged, this);
++    this.target().targetManager().settings.moduleSetting('disableDebuggerStatement')
++        .removeChangeListener(this.debuggerStatementChanged, this);
+     this.#jsSourceMapsEnabledSetting.removeChangeListener(this.jsSourceMapsStateChanged, this);
+     // Drop all scripts and their source maps, so they don't outlive the target in case something
+     // still holds on to this model (e.g. a console message with "Preserve log" enabled).
+diff --git a/third_party/devtools-frontend/src/front_end/panels/sources/sources-meta.ts b/third_party/devtools-frontend/src/front_end/panels/sources/sources-meta.ts
+--- a/third_party/devtools-frontend/src/front_end/panels/sources/sources-meta.ts
++++ b/third_party/devtools-frontend/src/front_end/panels/sources/sources-meta.ts
+@@ -27,6 +27,10 @@ const UIStrings = {
+    * @description Tooltip text for a setting that controls whether external resource can be loaded in DevTools.
+    */
+   remoteFileLoadingInfo: 'Example resources are source maps. Disabled by default for security reasons.',
++  /**
++   * @description Title of a setting under the Debugger category in Settings.
++   */
++  disableDebuggerStatement: 'Disable JavaScript debugger statement',
+   /**
+    * @description Title of a setting under the Debugger category in Settings.
+    */
+@@ -1637,6 +1641,16 @@ SettingsUI.SettingUIRegistration.register(SDK.SDKSettings.disableAsyncStackTrace
+   ],
+ });
+ 
++Common.Settings.registerSettingExtension({
++  storageType: Common.Settings.SettingStorageType.SYNCED,
++  settingName: 'disableDebuggerStatement',
++  settingType: Common.Settings.SettingType.BOOLEAN,
++  defaultValue: false,
++  category: Common.Settings.SettingCategory.DEBUGGER,
++  order: 3,
++  title: i18nLazyString(UIStrings.disableDebuggerStatement),
++});
++
+ SettingsUI.SettingUIRegistration.register(SDK.SDKSettings.pauseOnExceptionEnabledSettingDescriptor, {
+   category: Common.Settings.SettingCategory.DEBUGGER,
+   options: [
+diff --git a/v8/include/js_protocol.pdl b/v8/include/js_protocol.pdl
+--- a/v8/include/js_protocol.pdl
++++ b/v8/include/js_protocol.pdl
+@@ -375,6 +375,10 @@ domain Debugger
+       # List of search matches.
+       array of SearchMatch result
+ 
++  command setDebuggerStatementEnabled
++    parameters
++      boolean enabled
++
+   # Enables or disables async call stacks tracking.
+   command setAsyncCallStackDepth
+     parameters
+diff --git a/third_party/devtools-frontend/src/v8/include/js_protocol.pdl b/third_party/devtools-frontend/src/v8/include/js_protocol.pdl
+--- a/third_party/devtools-frontend/src/v8/include/js_protocol.pdl
++++ b/third_party/devtools-frontend/src/v8/include/js_protocol.pdl
+@@ -375,6 +375,10 @@ domain Debugger
+       # List of search matches.
+       array of SearchMatch result
+ 
++  command setDebuggerStatementEnabled
++    parameters
++      boolean enabled
++
+   # Enables or disables async call stacks tracking.
+   command setAsyncCallStackDepth
+     parameters
+diff --git a/v8/src/common/message-template.h b/v8/src/common/message-template.h
+--- a/v8/src/common/message-template.h
++++ b/v8/src/common/message-template.h
+@@ -777,6 +777,7 @@ namespace internal {
+   /* AggregateError */                                                         \
+   T(AllPromisesRejected, "All promises were rejected")                         \
+   T(CannotDeepFreezeObject, "Cannot DeepFreeze object of type %")              \
++  T(DebuggerStatementSuppressed, "debugger statement suppressed")             \
+   T(CannotDeepFreezeValue, "Cannot DeepFreeze non-const value %")              \
+   /* SuppressedError */                                                        \
+   T(SuppressedErrorDuringDisposal, "An error was suppressed during disposal")  \
+diff --git a/v8/src/debug/debug-interface.cc b/v8/src/debug/debug-interface.cc
+--- a/v8/src/debug/debug-interface.cc
++++ b/v8/src/debug/debug-interface.cc
+@@ -1111,6 +1111,11 @@ void SetAsyncEventDelegate(Isolate* v8_isolate, AsyncEventDelegate* delegate) {
+   reinterpret_cast<i::Isolate*>(v8_isolate)->set_async_event_delegate(delegate);
+ }
+ 
++void SetDebuggerStatementEnabled(Isolate* v8_isolate, bool in_enabled) {
++  i::Isolate* isolate = reinterpret_cast<i::Isolate*>(v8_isolate);
++  isolate->debug()->SetDebuggerStatementEnabled(in_enabled);
++}
++
+ void ResetBlackboxedStateCache(Isolate* v8_isolate, Local<Script> script) {
+   i::Isolate* isolate = reinterpret_cast<i::Isolate*>(v8_isolate);
+   EnterV8NoScriptNoExceptionScope api_scope(isolate);
+diff --git a/v8/src/debug/debug-interface.h b/v8/src/debug/debug-interface.h
+--- a/v8/src/debug/debug-interface.h
++++ b/v8/src/debug/debug-interface.h
+@@ -351,6 +351,9 @@ class AsyncEventDelegate {
+ V8_EXPORT_PRIVATE void SetAsyncEventDelegate(Isolate* isolate,
+                                              AsyncEventDelegate* delegate);
+ 
++V8_EXPORT_PRIVATE void SetDebuggerStatementEnabled(Isolate* isolate,
++                                                   bool enabled);
++
+ void ResetBlackboxedStateCache(Isolate* isolate,
+                                v8::Local<debug::Script> script);
+ 
+diff --git a/v8/src/debug/debug.h b/v8/src/debug/debug.h
+--- a/v8/src/debug/debug.h
++++ b/v8/src/debug/debug.h
+@@ -444,6 +444,9 @@ class V8_EXPORT_PRIVATE Debug {
+   void set_break_points_active(bool v) { break_points_active_ = v; }
+   bool break_points_active() const { return break_points_active_; }
+ 
++  inline bool debugger_statement_enabled() const { return debugger_statement_enabled_; }
++  void SetDebuggerStatementEnabled(bool enabled) { debugger_statement_enabled_ = enabled; }
++
+   StackFrameId break_frame_id() { return thread_local_.break_frame_id_; }
+ 
+   Handle<Object> return_value_handle();
+@@ -643,6 +646,8 @@ class V8_EXPORT_PRIVATE Debug {
+   // Termination exception because side effect check has failed.
+   bool side_effect_check_failed_;
+ 
++  bool debugger_statement_enabled_ = true;
++
+   // List of active debug info objects.
+   DebugInfoCollection debug_infos_;
+ 
+diff --git a/v8/src/inspector/v8-debugger-agent-impl.cc b/v8/src/inspector/v8-debugger-agent-impl.cc
+--- a/v8/src/inspector/v8-debugger-agent-impl.cc
++++ b/v8/src/inspector/v8-debugger-agent-impl.cc
+@@ -1813,6 +1813,14 @@ Response V8DebuggerAgentImpl::setAsyncCallStackDepth(int depth) {
+   return Response::Success();
+ }
+ 
++Response V8DebuggerAgentImpl::setDebuggerStatementEnabled(bool in_enabled) {
++  if (!enabled() && !m_session->runtimeAgent()->enabled()) {
++    return Response::ServerError(kDebuggerNotEnabled);
++  }
++  v8::debug::SetDebuggerStatementEnabled(m_debugger->isolate(), in_enabled);
++  return Response::Success();
++}
++
+ Response V8DebuggerAgentImpl::setBlackboxPatterns(
+     std::unique_ptr<protocol::Array<String16>> patterns,
+     std::optional<bool> skipAnonymous) {
+diff --git a/v8/src/inspector/v8-debugger-agent-impl.h b/v8/src/inspector/v8-debugger-agent-impl.h
+--- a/v8/src/inspector/v8-debugger-agent-impl.h
++++ b/v8/src/inspector/v8-debugger-agent-impl.h
+@@ -167,6 +167,7 @@ class V8DebuggerAgentImpl : public protocol::Debugger::Backend {
+   Response setReturnValue(
+       std::unique_ptr<protocol::Runtime::CallArgument> newValue) override;
+   Response setAsyncCallStackDepth(int depth) override;
++  Response setDebuggerStatementEnabled(bool in_enabled) override;
+   Response setBlackboxPatterns(
+       std::unique_ptr<protocol::Array<String16>> patterns,
+       std::optional<bool> skipAnonymous) override;
+diff --git a/v8/src/runtime/runtime-debug.cc b/v8/src/runtime/runtime-debug.cc
+--- a/v8/src/runtime/runtime-debug.cc
++++ b/v8/src/runtime/runtime-debug.cc
+@@ -170,9 +170,10 @@ RUNTIME_FUNCTION(Runtime_DebugBreakAtEntry) {
+ }
+ 
+ RUNTIME_FUNCTION(Runtime_HandleDebuggerStatement) {
+-  SealHandleScope shs(isolate);
++  HandleScope scope(isolate);
+   DCHECK_EQ(0, args.length());
+-  if (isolate->debug()->break_points_active()) {
++  if (isolate->debug()->break_points_active() &&
++      isolate->debug()->debugger_statement_enabled()) {
+     isolate->debug()->HandleDebugBreak(
+         kIgnoreIfTopFrameBlackboxed,
+         v8::debug::BreakReasons({v8::debug::BreakReason::kDebuggerStatement}));
+@@ -180,6 +181,18 @@ RUNTIME_FUNCTION(Runtime_HandleDebuggerStatement) {
+       return isolate->TerminateExecution();
+     }
+   }
++  if (!isolate->debug()->debugger_statement_enabled()) {
++    MessageLocation* location = nullptr;
++    MessageLocation computed_location;
++    if (isolate->ComputeLocation(&computed_location))
++      location = &computed_location;
++    Handle<JSMessageObject> message =
++        MessageHandler::MakeMessageObject(
++            isolate, MessageTemplate::kDebuggerStatementSuppressed, location,
++            isolate->factory()->null_value(), DirectHandle<StackTraceInfo>::null());
++    message->set_error_level(v8::Isolate::kMessageWarning);
++    MessageHandler::ReportMessage(isolate, location, message);
++  }
+   return isolate->stack_guard()->HandleInterrupts();
+ }
+ 

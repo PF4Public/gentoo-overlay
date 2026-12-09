@@ -1,0 +1,1432 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Sat, 18 Nov 2023 09:41:28 +0000
+Subject: Add cromite flags support
+
+Add SET_CROMITE_FEATURE_ENABLED*, SET_CROMITE_FEATURE_DISABLED*
+and CROMITE_FEATURE macros, logic has been adapted from that found
+in brave.
+Allows flags to be defined in separate files.
+Activates a new cromite tab in chrome://flags with only the flags
+added and changed. In android added chrome://flags/cromite
+in the setting ui.
+
+Need: bromite-build-utils.patch
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ base/BUILD.gn                                      |   5 +-
+ base/feature.h                                     | 107 ++++++++++++-
+ base/feature_list.cc                               |  76 +++++++++
+ base/feature_list.h                                |   5 +
+ chrome/browser/about_flags.cc                      |  11 ++
+ chrome/browser/browser_features.cc                 |   1 +
+ chrome/browser/browser_features.h                  |   1 +
+ chrome/browser/ui/ui_features.cc                   |   1 +
+ chrome/browser/unexpire_flags.cc                   |  15 +-
+ chrome/common/chrome_features.cc                   |   1 +
+ components/components_strings.grd                  |   2 +-
+ .../content_settings/core/common/features.cc       |   1 +
+ .../cromite_components_strings_grd/placeholder.txt |   1 +
+ .../offline_pages/core/offline_page_feature.cc     |   1 +
+ .../offline_pages/core/offline_page_feature.h      |   1 +
+ .../core/browser/features/password_features.cc     |   1 +
+ components/permissions/features.cc                 |   1 +
+ .../synthetic_trials_active_group_id_provider.cc   |   4 +-
+ .../synthetic_trials_active_group_id_provider.h    |   4 +-
+ components/webui/flags/flags_state.cc              |  59 +++++++
+ components/webui/flags/resources/app.css           |  32 ++++
+ components/webui/flags/resources/app.html.ts       |  28 ++++
+ components/webui/flags/resources/app.ts            |  24 +++
+ components/webui/flags/resources/experiment.css    |   9 +-
+ .../webui/flags/resources/experiment.html.ts       |   7 +-
+ components/webui/flags/resources/experiment.ts     |  12 +-
+ .../webui/flags/resources/flags_browser_proxy.ts   |   5 +
+ components/webui/version/version_handler_helper.cc |   4 +-
+ content/common/features.cc                         |   1 +
+ content/public/common/content_features.cc          |   1 +
+ content/public/common/content_features.h           |   1 +
+ cromite_flags/BUILD.gn                             | 174 +++++++++++++++++++++
+ .../chrome/browser/about_flags_cc/placeholder.txt  |   1 +
+ .../browser/browser_features_cc/placeholder.txt    |   1 +
+ .../browser/browser_features_h/placeholder.txt     |   1 +
+ .../android/chrome_feature_list_cc/placeholder.txt |   1 +
+ .../android/chrome_feature_list_h/placeholder.txt  |   1 +
+ .../browser/ui/ui_features_cc/placeholder.txt      |   1 +
+ .../common/chrome_features_cc/placeholder.txt      |   1 +
+ .../common/chrome_features_h/placeholder.txt       |   1 +
+ .../core/common/features_cc/placeholder.txt        |   1 +
+ .../core/offline_page_feature_cc/placeholder.txt   |   1 +
+ .../core/offline_page_feature_h/placeholder.txt    |   1 +
+ .../features/password_features_cc/placeholder.txt  |   1 +
+ .../permissions/features_cc/placeholder.txt        |   1 +
+ .../content/common/features_cc/placeholder.txt     |   1 +
+ .../common/content_features_cc/placeholder.txt     |   1 +
+ .../common/content_features_h/placeholder.txt      |   1 +
+ .../media/base/media_switches_cc/placeholder.txt   |   1 +
+ .../media/base/media_switches_h/placeholder.txt    |   1 +
+ cromite_flags/net/base/features_cc/placeholder.txt |   1 +
+ cromite_flags/net/base/features_h/placeholder.txt  |   1 +
+ .../network/public/cpp/features_cc/placeholder.txt |   1 +
+ .../network/public/cpp/features_h/placeholder.txt  |   1 +
+ .../blink/common/features_cc/placeholder.txt       |   1 +
+ .../blink/common/features_h/placeholder.txt        |   1 +
+ cromite_flags/ui/base/features_cc/placeholder.txt  |   1 +
+ cromite_flags/ui/base/features_h/placeholder.txt   |   1 +
+ media/base/media_switches.cc                       |   1 +
+ media/base/media_switches.h                        |   1 +
+ net/base/features.cc                               |   1 +
+ net/base/features.h                                |   1 +
+ services/network/public/cpp/features.cc            |   1 +
+ services/network/public/cpp/features.h             |   1 +
+ third_party/blink/common/features.cc               |   1 +
+ third_party/blink/public/common/features.h         |   1 +
+ ui/base/ui_base_features.cc                        |   1 +
+ ui/base/ui_base_features.h                         |   1 +
+ 68 files changed, 613 insertions(+), 19 deletions(-)
+
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -247,6 +247,8 @@ source_set("asan_raw_ptr_service") {
+ # This does not include test code (test support and anything in the test
+ # directory) which should use source_set as is recommended for GN targets).
+ component("base") {
++  deps = [ "//cromite_flags", ]
++
+   sources = [
+     "allocator/allocator_check.cc",
+     "allocator/allocator_check.h",
+@@ -1157,7 +1157,7 @@ component("base") {
+     "//build/config/compiler:wglobal_constructors",
+   ]
+ 
+-  deps = [
++  deps += [
+     ":base64_rust_shim",
+     ":check_version_internal",
+     "//base/allocator:buildflags",
+@@ -5422,6 +5424,7 @@ if (is_android) {
+       "android/java/src/org/chromium/base/Flag.java",
+       "android/java/src/org/chromium/base/MutableBooleanParamWithSafeDefault.java",
+       "android/java/src/org/chromium/base/MutableFlagWithSafeDefault.java",
++      "android/java/src/org/chromium/base/ImmutableFlagWithDefault.java",
+       "android/java/src/org/chromium/base/MutableIntParamWithSafeDefault.java",
+       "android/java/src/org/chromium/base/MutableParamWithSafeDefault.java",
+     ]
+diff --git a/base/feature.h b/base/feature.h
+--- a/base/feature.h
++++ b/base/feature.h
+@@ -7,5 +7,7 @@
+ 
+ #include <cstdint>
++#include <functional>
+ #include <string_view>
++#include <utility>
+ 
+ #include "base/base_export.h"
+@@ -222,5 +224,10 @@ struct BASE_EXPORT Feature {
+   constexpr Feature(const char* name,
+                     void* tagged_state,
+-                    internal::FeatureMacroHandshake handshake)
+-      : name(name), tagged_state(tagged_state) {
++                    internal::FeatureMacroHandshake handshake,
++                    bool cromite = false,
++                    bool is_new_flag = false)
++      : name(name),
++        is_cromite(cromite),
++        is_new(is_new_flag),
++        tagged_state(tagged_state) {
+ #if BUILDFLAG(ENABLE_BANNED_BASE_FEATURE_PREFIX)
+@@ -257,4 +264,7 @@ struct BASE_EXPORT Feature {
+   // command line switch.
+   FeatureState GetDefaultState() const;
+ 
++  const bool is_cromite = false;
++  const bool is_new = false;
++
+  private:
+@@ -343,4 +353,93 @@
+ 
+ }  // namespace base
+ 
++namespace base {
++namespace internal {
++
++// Perform base::Feature duplicates check and fills overriden states into a
++// map that is used at runtime to get an override if available.
++class BASE_EXPORT FeatureDefaultStateOverrider {
++ public:
++  using FeatureOverrideInfo =
++      std::pair<std::reference_wrapper<const Feature>, FeatureState>;
++
++  FeatureDefaultStateOverrider(
++      const Feature& feature, FeatureState state);
++};
++
++}  // namespace internal
++}  // namespace base
++
++#define CROMITE_FEATURE(feature, name, default_state) \
++  constinit const base::Feature feature( \
++      name, \
++      BASE_FEATURE_INTERNAL_STATE(false, default_state, \
++                                  !base::IsCountrySpecificFeatureState), \
++      base::internal::FeatureMacroHandshake::kSecret, \
++      /*cromite=*/true, /*is_new_flag=*/true); \
++  _Pragma("clang diagnostic push")                              \
++  _Pragma("clang diagnostic ignored \"-Wglobal-constructors\"") \
++  static const ::base::internal::FeatureDefaultStateOverrider   \
++      g_feature_default_state_overrider_ ##feature {feature, default_state}; \
++  _Pragma("clang diagnostic pop")                               \
++  static_assert(true, "") /* for a semicolon requirement */
++
++#define SET_CROMITE_FEATURE_ENABLED(feature) \
++  _Pragma("clang diagnostic push")                              \
++  _Pragma("clang diagnostic ignored \"-Wglobal-constructors\"") \
++  static const ::base::internal::FeatureDefaultStateOverrider   \
++      g_feature_default_state_overrider_ ##feature {feature, base::FEATURE_ENABLED_BY_DEFAULT}; \
++  _Pragma("clang diagnostic pop")                               \
++  static_assert(true, "") /* for a semicolon requirement */
++
++#define SET_CROMITE_FEATURE_DISABLED(feature) \
++  _Pragma("clang diagnostic push")                              \
++  _Pragma("clang diagnostic ignored \"-Wglobal-constructors\"") \
++  static const ::base::internal::FeatureDefaultStateOverrider   \
++      g_feature_default_state_overrider_ ##feature {feature, base::FEATURE_DISABLED_BY_DEFAULT}; \
++  _Pragma("clang diagnostic pop")                               \
++  static_assert(true, "") /* for a semicolon requirement */
++
++#define SET_CROMITE_FEATURE_ENABLED_W_NAMESPACE(namespace_value, feature) \
++  _Pragma("clang diagnostic push")                              \
++  _Pragma("clang diagnostic ignored \"-Wglobal-constructors\"") \
++  static const ::base::internal::FeatureDefaultStateOverrider   \
++      g_feature_default_state_overrider_ ##feature {namespace_value::feature, base::FEATURE_ENABLED_BY_DEFAULT}; \
++  _Pragma("clang diagnostic pop")                               \
++  static_assert(true, "") /* for a semicolon requirement */
++
++#define SET_CROMITE_FEATURE_DISABLED_W_NAMESPACE(namespace_value, feature) \
++  _Pragma("clang diagnostic push")                              \
++  _Pragma("clang diagnostic ignored \"-Wglobal-constructors\"") \
++  static const ::base::internal::FeatureDefaultStateOverrider   \
++      g_feature_default_state_overrider_ ##feature {namespace_value::feature, base::FEATURE_DISABLED_BY_DEFAULT}; \
++  _Pragma("clang diagnostic pop")                               \
++  static_assert(true, "") /* for a semicolon requirement */
++
++#define BASE_FEATURE_DISABLED_3_ARGS(feature, name, default_state) \
++  BASE_FEATURE(feature, name, default_state); \
++  static_assert(default_state == base::FEATURE_DISABLED_BY_DEFAULT, "Check default state")
++
++#define BASE_FEATURE_DISABLED_2_ARGS(name, default_state) \
++  BASE_FEATURE(name, default_state); \
++  static_assert(default_state == base::FEATURE_DISABLED_BY_DEFAULT, "Check default state")
++
++#define GET_BASE_FEATURE_DISABLED_MACRO(_1, _2, _3, NAME, ...) NAME
++#define BASE_FEATURE_DISABLED(...)                                            \
++  GET_BASE_FEATURE_DISABLED_MACRO(__VA_ARGS__, BASE_FEATURE_DISABLED_3_ARGS,  \
++                                 BASE_FEATURE_DISABLED_2_ARGS)(__VA_ARGS__)
++
++#define BASE_FEATURE_ENABLED_3_ARGS(feature, name, default_state) \
++  BASE_FEATURE(feature, name, default_state); \
++  static_assert(default_state == base::FEATURE_ENABLED_BY_DEFAULT, "Check default state")
++
++#define BASE_FEATURE_ENABLED_2_ARGS(name, default_state) \
++  BASE_FEATURE(name, default_state); \
++  static_assert(default_state == base::FEATURE_ENABLED_BY_DEFAULT, "Check default state")
++
++#define GET_BASE_FEATURE_ENABLED_MACRO(_1, _2, _3, NAME, ...) NAME
++#define BASE_FEATURE_ENABLED(...)                                            \
++  GET_BASE_FEATURE_ENABLED_MACRO(__VA_ARGS__, BASE_FEATURE_ENABLED_3_ARGS,  \
++                                 BASE_FEATURE_ENABLED_2_ARGS)(__VA_ARGS__)
++
+ #endif  // BASE_FEATURE_H_
+diff --git a/base/feature_list.cc b/base/feature_list.cc
+--- a/base/feature_list.cc
++++ b/base/feature_list.cc
+@@ -45,6 +45,31 @@
+ 
+ namespace base {
+ 
++namespace internal {
++
++using DefaultStateOverrides =
++    flat_map<const Feature*, FeatureState>;
++
++constexpr size_t kDefaultStateOverridesReserve = 64 * 4;
++
++DefaultStateOverrides& GetListOfNewFeatureState() {
++  static NoDestructor<DefaultStateOverrides>
++      startup_default_state_overrides([] {
++        DefaultStateOverrides v;
++        v.reserve(kDefaultStateOverridesReserve);
++        return v;
++      }());
++  return *startup_default_state_overrides;
++}
++
++FeatureDefaultStateOverrider::FeatureDefaultStateOverrider(
++    const Feature& feature, FeatureState state) {
++  auto& default_state_overrides = GetListOfNewFeatureState();
++  default_state_overrides.insert({&feature, state});
++}
++
++} // namespace internal
++
+ namespace {
+ 
+ // Pointer to the FeatureList instance singleton that was set via
+@@ -879,6 +904,46 @@ bool FeatureList::IsEnabled(const Feature& feature) {
+   return g_feature_list_instance->IsFeatureEnabled(feature);
+ }
+ 
++// static
++bool FeatureList::IsCromiteChanged(const Feature& feature) {
++  for(auto const& [key, value]: internal::GetListOfNewFeatureState()) {
++    if (key->name == feature.name) {
++      return true;
++    }
++  }
++  return false;
++}
++
++// static
++const base::Feature* FeatureList::GetCromiteFlag(const std::string& feature_name) {
++  for(auto const& [key, value]: internal::GetListOfNewFeatureState()) {
++    if (key->name == feature_name && key->is_cromite) {
++      return key;
++    }
++  }
++  NOTREACHED();
++}
++
++// static
++bool FeatureList::IsCromiteFlag(const std::string& feature_name) {
++  for(auto const& [key, value]: internal::GetListOfNewFeatureState()) {
++    if (key->name == feature_name && key->is_cromite) {
++      return true;
++    }
++  }
++  return false;
++}
++
++// static
++bool FeatureList::GetCromiteChange(const Feature& feature) {
++  for(auto const& [key, value]: internal::GetListOfNewFeatureState()) {
++    if (key->name == feature.name) {
++      return value == base::FEATURE_ENABLED_BY_DEFAULT;
++    }
++  }
++  NOTREACHED();
++}
++
+ // static
+ bool FeatureList::IsValidFeatureOrFieldTrialName(std::string_view name) {
+   return IsStringASCII(name) && name.find_first_of(",<*") == std::string::npos;
+@@ -1182,6 +1247,17 @@ void FeatureList::RegisterFeatureAccess(
+ 
+ void FeatureList::FinalizeInitialization() {
+   DCHECK(!initialized_);
++  //LOG(INFO) << "---FinalizeInitialization";
++  for(auto const& [key, value]: internal::GetListOfNewFeatureState()) {
++    // LOG(INFO) << "---key " << key->name
++    //           << " "
++    //           << (value == base::FEATURE_ENABLED_BY_DEFAULT ? "1" : "0");
++    RegisterOverride(key->name,
++        value == base::FEATURE_ENABLED_BY_DEFAULT
++          ? OverrideState::OVERRIDE_ENABLE_FEATURE
++          : OverrideState::OVERRIDE_DISABLE_FEATURE,
++        /* field_trial = */ nullptr);
++  }
+   // Store the field trial list pointer for DCHECKing.
+   field_trial_list_ = FieldTrialList::GetInstance();
+   BuildTrialToFeaturesIndex();
+diff --git a/base/feature_list.h b/base/feature_list.h
+--- a/base/feature_list.h
++++ b/base/feature_list.h
+@@ -517,6 +517,11 @@ class BASE_EXPORT FeatureList {
+   // BASE_FEATURE are effectively constants, and can be queried from any thread.
+   static bool IsEnabled(const Feature& feature);
+ 
++  static bool IsCromiteFlag(const std::string& featureName);
++  static const base::Feature* GetCromiteFlag(const std::string& featureName);
++  static bool IsCromiteChanged(const Feature& feature);
++  static bool GetCromiteChange(const Feature& feature);
++
+   // Some characters are not allowed to appear in feature names or the
+   // associated field trial names, as they are used as special characters for
+   // command-line serialization. This function checks that the strings are ASCII
+diff --git a/chrome/browser/about_flags.cc b/chrome/browser/about_flags.cc
+--- a/chrome/browser/about_flags.cc
++++ b/chrome/browser/about_flags.cc
+@@ -436,6 +436,10 @@ using flags_ui::kOsLinux;
+ using flags_ui::kOsMac;
+ using flags_ui::kOsWin;
+ 
++#define ABOUT_FLAG_INCLUDE_SECTION
++#include "cromite_flags/chrome_browser_about_flags_cc.inc"
++#undef ABOUT_FLAG_INCLUDE_SECTION
++
+ namespace about_flags {
+ 
+ namespace {
+@@ -5135,5 +5139,9 @@ const FeatureEntry::FeatureVariation kToolbarGlowUpVariations[] = {
+     {"no reload, back, or forward animations",
+      kToolbarGlowUpNoReloadBackForward, nullptr}};
+ 
++#define FEATURE_PARAM_SECTION
++#include "cromite_flags/chrome_browser_about_flags_cc.inc"
++#undef FEATURE_PARAM_SECTION
++
+ const FeatureEntry::FeatureParam
+     kMenuSimplificationGlicSearchAboveSaveAndPrint[] = {
+@@ -5363,6 +5371,9 @@ constexpr char kEnterpriseIsolatedModeInternalName[] =
+ const FeatureEntry kFeatureEntries[] = {
+ // Include generated flags for flag unexpiry; see //docs/flag_expiry.md and
+ // //tools/flags/generate_unexpire_flags.py.
++#define FLAG_SECTION
++#include "cromite_flags/chrome_browser_about_flags_cc.inc"
++#undef FLAG_SECTION
+ #include "build/chromeos_buildflags.h"
+ #include "chrome/browser/unexpire_flags_gen.inc"
+     {switches::kEnableBenchmarking, flag_descriptions::kEnableBenchmarkingName,
+diff --git a/chrome/browser/browser_features.cc b/chrome/browser/browser_features.cc
+--- a/chrome/browser/browser_features.cc
++++ b/chrome/browser/browser_features.cc
+@@ -245,4 +245,5 @@ const base::FeatureParam<base::TimeDelta>
+ // show both in Chrome Tabs and Windows.
+ BASE_FEATURE(kRemovalOfIWAsFromTabCapture, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++#include "cromite_flags/chrome_browser_browser_features_cc.inc"
+ }  // namespace features
+diff --git a/chrome/browser/browser_features.h b/chrome/browser/browser_features.h
+--- a/chrome/browser/browser_features.h
++++ b/chrome/browser/browser_features.h
+@@ -118,6 +118,7 @@ BASE_DECLARE_FEATURE(kRemovalOfIWAsFromTabCapture);
+ // module, e.g.
+ // //chrome/browser/<foo_module>/features.h
+ //
++#include "cromite_flags/chrome_browser_browser_features_h.inc"
+ }  // namespace features
+ 
+ #endif  // CHROME_BROWSER_BROWSER_FEATURES_H_
+diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -606,4 +606,5 @@ BASE_FEATURE(kOSCryptAsyncAvailabilityInfoBar,
+ BASE_FEATURE(kDeferLayoutDuringBrowserStartup,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
++#include "cromite_flags/chrome_browser_ui_ui_features_cc.inc"
+ }  // namespace features
+diff --git a/chrome/browser/unexpire_flags.cc b/chrome/browser/unexpire_flags.cc
+--- a/chrome/browser/unexpire_flags.cc
++++ b/chrome/browser/unexpire_flags.cc
+@@ -10,6 +10,7 @@
+ #include "base/containers/flat_map.h"
+ #include "base/feature_list.h"
+ #include "base/no_destructor.h"
++#include "chrome/browser/about_flags.h"
+ #include "chrome/browser/expired_flags_list.h"
+ #include "chrome/browser/unexpire_flags_gen.h"
+ #include "chrome/common/chrome_version.h"
+@@ -116,7 +117,19 @@ bool IsFlagExpired(const flags_ui::FlagsStorage* storage,
+ 
+   // Otherwise, the flag is expired if its expiration mstone is less than the
+   // mstone of this copy of Chromium.
+-  return mstone < CHROME_VERSION_MAJOR;
++  if (mstone < CHROME_VERSION_MAJOR) {
++    if (const flags_ui::FeatureEntry* entry =
++          about_flags::GetCurrentFlagsState()->FindFeatureEntryByName(
++            internal_name)) {
++      if (const base::Feature* feature = entry->feature.feature) {
++        if (feature->is_cromite) {
++          return false;
++        }
++      }
++    }
++    return true;
++  }
++  return false;
+ }
+ 
+ namespace testing {
+diff --git a/chrome/common/chrome_features.cc b/chrome/common/chrome_features.cc
+--- a/chrome/common/chrome_features.cc
++++ b/chrome/common/chrome_features.cc
+@@ -2178,4 +2178,5 @@ BASE_FEATURE(kRelaunchWaitForParentProcess, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kRecordTabWindowDiffOnRestart, base::FEATURE_ENABLED_BY_DEFAULT);
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
++#include "cromite_flags/chrome_common_chrome_features_cc.inc"
+ }  // namespace features
+diff --git a/components/components_strings.grd b/components/components_strings.grd
+--- a/components/components_strings.grd
++++ b/components/components_strings.grd
+@@ -339,8 +339,8 @@
+       <part file="user_data_importer_strings.grdp" />
+       <part file="user_education_strings.grdp" />
+       <part file="version_ui_strings.grdp" />
+       <part file="web_distiller_strings.grdp" />
+-      <part file="webapps_strings.grdp" />
++      <part file="webapps_strings.grdp" /><part file="cromite_components_strings_grd/placeholder.txt"/>
+       <part file="wallet_strings.grdp" />
+       <part file="collaboration_strings.grdp" />
+       <part file="contextual_cueing_strings.grdp" />
+diff --git a/components/content_settings/core/common/features.cc b/components/content_settings/core/common/features.cc
+--- a/components/content_settings/core/common/features.cc
++++ b/components/content_settings/core/common/features.cc
+@@ -50,8 +50,9 @@ BASE_FEATURE(kApproximateGeolocationPermission,
+ BASE_FEATURE(kLeftHandSideSensorActivityIndicators,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
++#include "cromite_flags/components_content_settings_core_common_features_cc.inc"
+ BASE_FEATURE(kBlockV8OptimizerOnUnfamiliarSites,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ }  // namespace features
+ }  // namespace content_settings
+diff --git a/components/cromite_components_strings_grd/placeholder.txt b/components/cromite_components_strings_grd/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/components/cromite_components_strings_grd/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/components/offline_pages/core/offline_page_feature.cc b/components/offline_pages/core/offline_page_feature.cc
+--- a/components/offline_pages/core/offline_page_feature.cc
++++ b/components/offline_pages/core/offline_page_feature.cc
+@@ -41,4 +41,5 @@ bool IsOnTheFlyMhtmlHashComputationEnabled() {
+ }
+ 
+ 
++#include "cromite_flags/components_offline_pages_core_offline_page_feature_cc.inc"
+ }  // namespace offline_pages
+diff --git a/components/offline_pages/core/offline_page_feature.h b/components/offline_pages/core/offline_page_feature.h
+--- a/components/offline_pages/core/offline_page_feature.h
++++ b/components/offline_pages/core/offline_page_feature.h
+@@ -37,6 +37,7 @@ std::string GetPrefetchingOfflinePagesExperimentTag();
+ bool IsOnTheFlyMhtmlHashComputationEnabled();
+ 
+ 
++#include "cromite_flags/components_offline_pages_core_offline_page_feature_h.inc"
+ }  // namespace offline_pages
+ 
+ #endif  // COMPONENTS_OFFLINE_PAGES_CORE_OFFLINE_PAGE_FEATURE_H_
+diff --git a/components/password_manager/core/browser/features/password_features.cc b/components/password_manager/core/browser/features/password_features.cc
+--- a/components/password_manager/core/browser/features/password_features.cc
++++ b/components/password_manager/core/browser/features/password_features.cc
+@@ -219,4 +219,5 @@ BASE_FEATURE(kUnifiedPasswordLeakDialog, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kUseProcessBoundPasswordString, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
++#include "cromite_flags/components_password_manager_core_browser_features_password_features_cc.inc"
+ }  // namespace password_manager::features
+diff --git a/components/permissions/features.cc b/components/permissions/features.cc
+--- a/components/permissions/features.cc
++++ b/components/permissions/features.cc
+@@ -122,6 +122,7 @@ BASE_FEATURE(kPermanentNotificationSubscribeInPageInfo,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
++#include "cromite_flags/components_permissions_features_cc.inc"
+ }  // namespace features
+ 
+ namespace feature_params {
+diff --git a/components/variations/synthetic_trials_active_group_id_provider.cc b/components/variations/synthetic_trials_active_group_id_provider.cc
+--- a/components/variations/synthetic_trials_active_group_id_provider.cc
++++ b/components/variations/synthetic_trials_active_group_id_provider.cc
+@@ -27,7 +27,7 @@ SyntheticTrialsActiveGroupIdProvider::GetActiveGroupIds() {
+   return group_ids_;
+ }
+ 
+-#if !defined(NDEBUG)
++#if true
+ std::vector<SyntheticTrialGroup>
+ SyntheticTrialsActiveGroupIdProvider::GetGroups() {
+   base::AutoLock scoped_lock(lock_);
+@@ -54,7 +54,7 @@ void SyntheticTrialsActiveGroupIdProvider::OnSyntheticTrialsChanged(
+     for (const auto& group : groups) {
+       group_ids_.push_back(group.id());
+     }
+-#if !defined(NDEBUG)
++#if true
+     groups_ = groups;
+ #endif  // !defined(NDEBUG)
+   }
+diff --git a/components/variations/synthetic_trials_active_group_id_provider.h b/components/variations/synthetic_trials_active_group_id_provider.h
+--- a/components/variations/synthetic_trials_active_group_id_provider.h
++++ b/components/variations/synthetic_trials_active_group_id_provider.h
+@@ -36,7 +36,7 @@ class COMPONENT_EXPORT(VARIATIONS) SyntheticTrialsActiveGroupIdProvider
+   // Returns currently active synthetic trial group IDs.
+   std::vector<ActiveGroupId> GetActiveGroupIds();
+ 
+-#if !defined(NDEBUG)
++#if true
+   // In debug mode, not only the group IDs are tracked but also the full group
+   // info, to display the names unhashed in chrome://version.
+   std::vector<SyntheticTrialGroup> GetGroups();
+@@ -60,7 +60,7 @@ class COMPONENT_EXPORT(VARIATIONS) SyntheticTrialsActiveGroupIdProvider
+ 
+   base::Lock lock_;
+   std::vector<ActiveGroupId> group_ids_;  // GUARDED_BY(lock_);
+-#if !defined(NDEBUG)
++#if true
+   // In debug builds, keep the full group information to be able to display it
+   // in chrome://version.
+   std::vector<SyntheticTrialGroup> groups_;  // GUARDED_BY(lock_);
+diff --git a/components/webui/flags/flags_state.cc b/components/webui/flags/flags_state.cc
+--- a/components/webui/flags/flags_state.cc
++++ b/components/webui/flags/flags_state.cc
+@@ -388,6 +388,21 @@ void FlagsState::GetSwitchesAndFeaturesFromFlags(
+ 
+   for (const std::string& entry_name : enabled_entries) {
+     const auto& entry_it = name_to_switch_map.find(entry_name);
++    if (entry_it == name_to_switch_map.end()) {
++      // check if is a cromite feature
++      std::string::size_type pos = entry_name.find('@');
++      if (pos != std::string::npos) {
++        std::string feature_name = entry_name.substr(0, pos);
++        if (base::FeatureList::IsCromiteFlag(feature_name)) {
++          if (entry_name.ends_with("@1"))
++            features->insert(entry_name + ":enabled");
++          else
++            features->insert(entry_name + ":disabled");
++          continue;
++        }
++      }
++      NOTREACHED();
++    }
+     CHECK(entry_it != name_to_switch_map.end());
+ 
+     const SwitchEntry& entry = entry_it->second;
+@@ -722,6 +737,27 @@ void FlagsState::GetFlagFeatureEntries(
+       data.Set("links", std::move(links));
+     }
+ 
++    if (entry.type == FeatureEntry::FEATURE_VALUE
++        || entry.type == FeatureEntry::FEATURE_WITH_PARAMS_VALUE) {
++      DCHECK(entry.feature.feature);
++      if (base::FeatureList::IsCromiteChanged(*entry.feature.feature)) {
++        bool is_enabled = base::FeatureList::GetCromiteChange(*entry.feature.feature);
++        data.Set("is_cromite", true);
++        data.Set("default_value",
++          is_enabled ? "enabled" : "disabled");
++      } else {
++        bool is_enabled = entry.feature.feature->GetDefaultState() == base::FEATURE_ENABLED_BY_DEFAULT;
++        data.Set("default_value", is_enabled
++            ? "enabled" : "disabled");
++        if (is_enabled)
++          data.Set("is_default_value_on", true);
++      }
++      if (entry.feature.feature->is_cromite)
++        data.Set("is_cromite", true);
++      if (entry.feature.feature->is_new)
++        data.Set("is_new", true);
++    }
++
+     switch (entry.type) {
+       case FeatureEntry::SINGLE_VALUE:
+       case FeatureEntry::SINGLE_DISABLE_VALUE:
+@@ -849,6 +885,16 @@ void FlagsState::AddSwitchesToCommandLine(
+   for (const std::string& entry_name : enabled_entries) {
+     const auto& entry_it = name_to_switch_map.find(entry_name);
+     if (entry_it == name_to_switch_map.end()) {
++      // check if is a cromite feature
++      std::string::size_type pos = entry_name.find('@');
++      if (pos != std::string::npos) {
++        std::string feature_name = entry_name.substr(0, pos);
++        if (base::FeatureList::IsCromiteFlag(feature_name)) {
++          feature_switches[feature_name] =
++            entry_name.ends_with("@1");
++          continue;
++        }
++      }
+       NOTREACHED();
+     }
+ 
+@@ -1108,6 +1154,14 @@ const FeatureEntry* FlagsState::FindFeatureEntryByName(
+ bool FlagsState::IsSupportedFeature(const FlagsStorage* storage,
+                                     std::string_view name,
+                                     int platform_mask) const {
++  // check if is a cromite feature
++  std::string::size_type pos = name.find('@');
++  if (pos != std::string::npos) {
++    std::string feature_name(name.substr(0, pos));
++    if (base::FeatureList::IsCromiteFlag(feature_name)) {
++      return true;
++    }
++  }
+   for (const auto& entry : feature_entries_) {
+     DCHECK(entry.IsValid());
+     if (!(entry.supported_platforms & platform_mask)) {
+@@ -1146,6 +1200,11 @@ void FlagsState::SetFlags(
+         FindFeatureEntryByName(feature_internal_name);
+     // Since this flag is currently enabled, we know for sure that we can find
+     // its feature entry using its internal name.
++    if (!entry) {
++      if (base::FeatureList::IsCromiteFlag(feature_internal_name)) {
++        continue;
++      }
++    }
+     CHECK(entry);
+ 
+     if (entry->type == FeatureEntry::FEATURE_VALUE ||
+diff --git a/components/webui/flags/resources/app.css b/components/webui/flags/resources/app.css
+--- a/components/webui/flags/resources/app.css
++++ b/components/webui/flags/resources/app.css
+@@ -417,3 +417,35 @@ cr-toast {
+ .dropdown-item:hover {
+   background-color: var(--cr-hover-background-color);
+ }
++
++#appcontainer {
++  overflow-y: scroll;
++}
++
++.cromite #header {
++  display: none;
++}
++
++.cromite .blurb-container {
++  display: none;
++}
++
++.cromite #tabs {
++  display: none;
++}
++
++.cromite #tab-content-available {
++  display: none;
++}
++
++.cromite #tab-content-unavailable {
++  display: none;
++}
++
++.cromite #tab-content-cromite {
++  display: block !important;
++}
++
++.cromite .section-header-title {
++  display: none;
++}
+diff --git a/components/webui/flags/resources/app.html.ts b/components/webui/flags/resources/app.html.ts
+--- a/components/webui/flags/resources/app.html.ts
++++ b/components/webui/flags/resources/app.html.ts
+@@ -9,6 +9,7 @@ import type {AppElement} from './app.js';
+ export function getHtml(this: AppElement) {
+   // clang-format off
+   return html`<!--_html_template_start_-->
++<div id="appcontainer">
+ <div id="header">
+   <div class="flex-container">
+     <div class="flex search-container">
+@@ -149,6 +150,32 @@ export function getHtml(this: AppElement) {
+         <div class="no-match" role="alert" hidden>$i18n{no-results}</div>
+       </div>
+ </if>
++      <div id="tab-content-cromite" class="tab-content"
++           ?selected="${this.isTabSelected_(2)}"
++           role="tabpanel" aria-labelledby="tab-cromite" aria-hidden="false">
++
++        <!-- Non default experiments. -->
++        <div id="non-default-cromite-experiments">
++          ${this.nonDefaultCromiteFeatures.map(feature => html`
++            <flags-experiment id="${feature.internal_name}" .data="${feature}"
++                @select-change="${this.onSelectChange_}"
++                @textarea-change="${this.onTextareaChange_}"
++                @input-change="${this.onInputChange_}">
++            </flags-experiment>
++          `)}
++        </div>
++        <!-- Experiments with default settings. -->
++        <div id="cromite-experiments">
++          ${this.defaultCromiteFeatures.map(feature => html`
++            <flags-experiment id="${feature.internal_name}" .data="${feature}"
++                @select-change="${this.onSelectChange_}"
++                @textarea-change="${this.onTextareaChange_}"
++                @input-change="${this.onInputChange_}">
++            </flags-experiment>
++          `)}
++        </div>
++        <div class="no-match" role="alert" hidden>$i18n{no-results}</div>
++      </div>
+     </div>
+     <div id="needs-restart" ?show="${this.needsRestart}"
+         role="${this.getNeedsRestartRole_()}">
+@@ -169,6 +196,7 @@ export function getHtml(this: AppElement) {
+     </div>
+   </div>
+ </div>
++</div>
+ <!--_html_template_end_-->`;
+   // clang-format on
+ }
+diff --git a/components/webui/flags/resources/app.ts b/components/webui/flags/resources/app.ts
+--- a/components/webui/flags/resources/app.ts
++++ b/components/webui/flags/resources/app.ts
+@@ -164,6 +164,7 @@ export class FlagsAppElement extends CrLitElement {
+     // <if expr="not is_ios">
+     loadTimeData.getString('unavailable'),
+     // </if>
++    "Cromite",
+   ];
+   protected accessor selectedTabIndex_: number = 0;
+ 
+@@ -183,9 +184,12 @@ export class FlagsAppElement extends CrLitElement {
+ 
+   protected accessor defaultFeatures: Feature[] = [];
+   protected accessor nonDefaultFeatures: Feature[] = [];
++  protected defaultCromiteFeatures: Feature[] = [];
++  protected nonDefaultCromiteFeatures: Feature[] = [];
+   protected accessor searching: boolean = false;
+   protected accessor needsRestart: boolean = false;
+   protected accessor importError: string = '';
++  private onlyCromiteFlags: boolean = false;
+   protected accessor toastMessage_: string = '';
+   protected accessor webuiRoundedIconsEnabled_: boolean =
+       loadTimeData.getBoolean('webuiRoundedIconsEnabled');
+@@ -218,6 +222,11 @@ export class FlagsAppElement extends CrLitElement {
+   override connectedCallback() {
+     super.connectedCallback();
+ 
++    if (location.pathname == '/cromite') {
++      this.onlyCromiteFlags = true;
++      this.getRequiredElement("#appcontainer").classList.add('cromite');
++      document.title = "Cromite Flags List";
++    }
+     // <if expr="not is_ios">
+     const pathname = new URL(window.location.href).pathname;
+     this.isFlagsDeprecatedUrl_ =
+@@ -290,10 +299,25 @@ export class FlagsAppElement extends CrLitElement {
+     if (changedPrivateProperties.has('data')) {
+       const defaultFeatures: Feature[] = [];
+       const nonDefaultFeatures: Feature[] = [];
++      const defaultCromiteFeatures: Feature[] = [];
++      const nonDefaultCromiteFeatures: Feature[] = [];
++
++      if (this.onlyCromiteFlags) {
++        this.data.supportedFeatures =
++          this.data.supportedFeatures.filter(item => item.is_new);
++      }
++      this.data.supportedFeatures.forEach(
++        f => (f.is_cromite
++                ? (f.is_default ? defaultCromiteFeatures : nonDefaultCromiteFeatures).push(f)
++                : undefined));
++      this.data.supportedFeatures.sort(
++        (a,b) => (a.internal_name.localeCompare(b.internal_name)));
+ 
+       this.data.supportedFeatures.forEach(
+           f => (f.is_default ? defaultFeatures : nonDefaultFeatures).push(f));
+ 
++      this.defaultCromiteFeatures = defaultCromiteFeatures;
++      this.nonDefaultCromiteFeatures = nonDefaultCromiteFeatures;
+       this.defaultFeatures = defaultFeatures;
+       this.nonDefaultFeatures = nonDefaultFeatures;
+ 
+diff --git a/components/webui/flags/resources/experiment.css b/components/webui/flags/resources/experiment.css
+--- a/components/webui/flags/resources/experiment.css
++++ b/components/webui/flags/resources/experiment.css
+@@ -26,6 +26,7 @@
+ }
+ 
+ .experiment {
++  padding-bottom: 25px;
+   color: var(--secondary-color);
+   line-height: 1.45;
+   width: 100%;
+@@ -99,6 +100,11 @@
+   resize: none;
+ }
+ 
++.experiment-on select {
++  background: #ddd;
++  color: var(--link-color);
++}
++
+ select {
+   background: white;
+   border: 1px solid var(--link-color);
+@@ -175,6 +181,7 @@ input {
+ @media (max-width: 480px) {
+   .experiment {
+     border-bottom: 1px solid var(--separator-color);
++    padding-bottom: 8px;
+   }
+ 
+   .experiment-name {
+@@ -192,7 +199,6 @@ input {
+   .experiment .experiment-actions {
+     max-width: 100%;
+     padding-top: 12px;
+-    text-align: left; /* csschecker-disable-line left-right */
+     width: 100%;
+   }
+ 
+@@ -200,7 +206,6 @@ input {
+   .body {
+     overflow: hidden;
+     text-overflow: ellipsis;
+-    white-space: nowrap;
+     width: 100%;
+   }
+ 
+diff --git a/components/webui/flags/resources/experiment.html.ts b/components/webui/flags/resources/experiment.html.ts
+--- a/components/webui/flags/resources/experiment.html.ts
++++ b/components/webui/flags/resources/experiment.html.ts
+@@ -10,7 +10,8 @@ export function getHtml(this: ExperimentElement) {
+   // clang-format off
+   return html`<!--_html_template_start_-->
+ <div class="experiment" id="${this.feature_.internal_name}">
+-  <div class="flex-container">
++  <div class="${"flex-container " + (this.feature_.is_cromite && this.feature_.is_new ? "cromite " : "")
++                                  + (this.feature_.is_default_value_on ? "experiment-on" : "")}">
+     <div class="flex">
+       ${this.showingSearchHit_? html`
+         <h2 class="experiment-name clone" id="${this.getHeaderId_()}"
+@@ -86,7 +87,9 @@ export function getHtml(this: ExperimentElement) {
+             @change="${this.onExperimentSelectChange_}">
+           ${this.feature_.options!.map(option => html`
+             <option .selected="${option.selected}">
+-              ${option.description}
++              ${option.description == "Default" && this.feature_.default_value !== undefined
++                  ? option.description + " (" + this.feature_.default_value + ")"
++                  : option.description}
+             </option>
+           `)}
+         </select>
+diff --git a/components/webui/flags/resources/experiment.ts b/components/webui/flags/resources/experiment.ts
+--- a/components/webui/flags/resources/experiment.ts
++++ b/components/webui/flags/resources/experiment.ts
+@@ -85,6 +85,11 @@ export class ExperimentElement extends CrLitElement {
+     enabled: false,
+     is_default: false,
+     supported_platforms: [],
++    is_default_value_on: false,
++    default_value: '',
++    is_cromite: false,
++    is_new: false,
++    permalink: true,
+   };
+ 
+   // Whether the controls to change the experiment state should be hidden.
+@@ -125,9 +130,12 @@ export class ExperimentElement extends CrLitElement {
+   }
+ 
+   protected getExperimentTitle_(): string {
++    const suffix =
++      this.feature_.is_cromite && this.feature_.is_new
++        ? " (Cromite flag)" : "";
+     if (this.showEnableDisableSelect_()) {
+-      return this.isDefault_ ? '' :
+-                               loadTimeData.getString('experiment-enabled');
++      return (this.isDefault_ ? '' :
++                               loadTimeData.getString('experiment-enabled')) + suffix;
+     }
+ 
+     return '';
+diff --git a/components/webui/flags/resources/flags_browser_proxy.ts b/components/webui/flags/resources/flags_browser_proxy.ts
+--- a/components/webui/flags/resources/flags_browser_proxy.ts
++++ b/components/webui/flags/resources/flags_browser_proxy.ts
+@@ -16,6 +16,11 @@ export interface Feature {
+   description: string;
+   enabled: boolean;
+   is_default: boolean;
++  is_default_value_on: boolean;
++  default_value: string;
++  is_cromite: boolean;
++  is_new: boolean;
++  permalink: boolean;
+   supported_platforms: string[];
+   origin_list_value?: string;
+   string_value?: string;
+diff --git a/components/webui/version/version_handler_helper.cc b/components/webui/version/version_handler_helper.cc
+--- a/components/webui/version/version_handler_helper.cc
++++ b/components/webui/version/version_handler_helper.cc
+@@ -21,7 +21,7 @@
+ namespace version_ui {
+ namespace {
+ 
+-#if !defined(NDEBUG)
++#if true
+ std::string GetActiveGroupNameAsString(
+     const base::FieldTrial::ActiveGroup& group) {
+   static const unsigned char kNonBreakingHyphenUTF8[] = {0xE2, 0x80, 0x91,
+@@ -84,7 +84,7 @@ base::ListValue GetVariationsList() {
+   base::FieldTrialListIncludingLowAnonymity::GetActiveFieldTrialGroups(
+       &active_groups);
+ 
+-#if !defined(NDEBUG)
++#if true
+   for (const auto& group : active_groups) {
+     variations.push_back(GetActiveGroupNameAsString(group));
+   }
+diff --git a/content/common/features.cc b/content/common/features.cc
+--- a/content/common/features.cc
++++ b/content/common/features.cc
+@@ -931,4 +931,5 @@ bool IsEnforceSameDocumentOriginInvariantsEnabled() {
+              blink::features::kTreatMhtmlInitialDocumentLoadsAsCrossDocument);
+ }
+ 
++#include "cromite_flags/content_common_features_cc.inc"
+ }  // namespace features
+diff --git a/content/public/common/content_features.cc b/content/public/common/content_features.cc
+--- a/content/public/common/content_features.cc
++++ b/content/public/common/content_features.cc
+@@ -1689,4 +1689,5 @@ bool IsFluidResizeEnabled() {
+ }
+ #endif
+ 
++#include "cromite_flags/content_public_common_content_features_cc.inc"
+ }  // namespace features
+diff --git a/content/public/common/content_features.h b/content/public/common/content_features.h
+--- a/content/public/common/content_features.h
++++ b/content/public/common/content_features.h
+@@ -495,6 +495,7 @@ CONTENT_EXPORT bool IsPushSubscriptionChangeEventEnabled();
+ CONTENT_EXPORT bool IsFluidResizeEnabled();
+ #endif
+ 
++#include "cromite_flags/content_public_common_content_features_h.inc"
+ }  // namespace features
+ 
+ #endif  // CONTENT_PUBLIC_COMMON_CONTENT_FEATURES_H_
+diff --git a/cromite_flags/BUILD.gn b/cromite_flags/BUILD.gn
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/BUILD.gn
+@@ -0,0 +1,174 @@
++# This file is part of Bromite.
++
++# Bromite is free software: you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation, either version 3 of the License, or
++# (at your option) any later version.
++
++# Bromite is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++
++# You should have received a copy of the GNU General Public License
++# along with Bromite. If not, see <https://www.gnu.org/licenses/>.
++
++# for placeholder.txt:
++#
++# this file is intentionally empty
++#
++
++cpp_bromite_include("chrome_browser_about_flags_cc") {
++  inputs = [ "//cromite_flags/chrome/browser/about_flags_cc/placeholder.txt" ]
++  output_file = "chrome_browser_about_flags_cc.inc"
++}
++
++cpp_bromite_include("chrome_common_chrome_features_cc") {
++  inputs = [ "//cromite_flags/chrome/common/chrome_features_cc/placeholder.txt" ]
++  output_file = "chrome_common_chrome_features_cc.inc"
++}
++
++cpp_bromite_include("content_common_features_cc") {
++  inputs = [ "//cromite_flags/content/common/features_cc/placeholder.txt" ]
++  output_file = "content_common_features_cc.inc"
++}
++
++cpp_bromite_include("content_public_common_content_features_h") {
++  inputs = [ "//cromite_flags/content/public/common/content_features_h/placeholder.txt" ]
++  output_file = "content_public_common_content_features_h.inc"
++}
++
++cpp_bromite_include("content_public_common_content_features_cc") {
++  inputs = [ "//cromite_flags/content/public/common/content_features_cc/placeholder.txt" ]
++  output_file = "content_public_common_content_features_cc.inc"
++}
++
++cpp_bromite_include("third_party_blink_common_features_cc") {
++  inputs = [ "//cromite_flags/third_party/blink/common/features_cc/placeholder.txt" ]
++  output_file = "third_party_blink_common_features_cc.inc"
++}
++
++cpp_bromite_include("third_party_blink_common_features_h") {
++  inputs = [ "//cromite_flags/third_party/blink/common/features_h/placeholder.txt" ]
++  output_file = "third_party_blink_common_features_h.inc"
++}
++
++cpp_bromite_include("chrome_browser_flags_android_chrome_feature_list_cc") {
++  inputs = [ "//cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/placeholder.txt" ]
++  output_file = "chrome_browser_flags_android_chrome_feature_list_cc.inc"
++}
++
++cpp_bromite_include("chrome_browser_flags_android_chrome_feature_list_h") {
++  inputs = [ "//cromite_flags/chrome/browser/flags/android/chrome_feature_list_h/placeholder.txt" ]
++  output_file = "chrome_browser_flags_android_chrome_feature_list_h.inc"
++}
++
++cpp_bromite_include("chrome_browser_browser_features_cc") {
++  inputs = [ "//cromite_flags/chrome/browser/browser_features_cc/placeholder.txt" ]
++  output_file = "chrome_browser_browser_features_cc.inc"
++}
++
++cpp_bromite_include("chrome_browser_browser_features_h") {
++  inputs = [ "//cromite_flags/chrome/browser/browser_features_h/placeholder.txt" ]
++  output_file = "chrome_browser_browser_features_h.inc"
++}
++
++cpp_bromite_include("chrome_browser_ui_ui_features_cc") {
++  inputs = [ "//cromite_flags/chrome/browser/ui/ui_features_cc/placeholder.txt" ]
++  output_file = "chrome_browser_ui_ui_features_cc.inc"
++}
++
++cpp_bromite_include("media_base_media_switches_cc") {
++  inputs = [ "//cromite_flags/media/base/media_switches_cc/placeholder.txt" ]
++  output_file = "media_base_media_switches_cc.inc"
++}
++
++cpp_bromite_include("media_base_media_switches_h") {
++  inputs = [ "//cromite_flags/media/base/media_switches_h/placeholder.txt" ]
++  output_file = "media_base_media_switches_h.inc"
++}
++
++cpp_bromite_include("components_content_settings_core_common_features_cc") {
++  inputs = [ "//cromite_flags/components/content_settings/core/common/features_cc/placeholder.txt" ]
++  output_file = "components_content_settings_core_common_features_cc.inc"
++}
++
++cpp_bromite_include("components_permissions_features_cc") {
++  inputs = [ "//cromite_flags/components/permissions/features_cc/placeholder.txt" ]
++  output_file = "components_permissions_features_cc.inc"
++}
++
++cpp_bromite_include("components_offline_pages_core_offline_page_feature_cc") {
++  inputs = [ "//cromite_flags/components/offline_pages/core/offline_page_feature_cc/placeholder.txt" ]
++  output_file = "components_offline_pages_core_offline_page_feature_cc.inc"
++}
++
++cpp_bromite_include("components_offline_pages_core_offline_page_feature_h") {
++  inputs = [ "//cromite_flags/components/offline_pages/core/offline_page_feature_h/placeholder.txt" ]
++  output_file = "components_offline_pages_core_offline_page_feature_h.inc"
++}
++
++cpp_bromite_include("net_base_features_cc") {
++  inputs = [ "//cromite_flags/net/base/features_cc/placeholder.txt" ]
++  output_file = "net_base_features_cc.inc"
++}
++
++cpp_bromite_include("net_base_features_h") {
++  inputs = [ "//cromite_flags/net/base/features_h/placeholder.txt" ]
++  output_file = "net_base_features_h.inc"
++}
++
++cpp_bromite_include("services_network_public_cpp_features_cc") {
++  inputs = [ "//cromite_flags/services/network/public/cpp/features_cc/placeholder.txt" ]
++  output_file = "services_network_public_cpp_features_cc.inc"
++}
++
++cpp_bromite_include("services_network_public_cpp_features_h") {
++  inputs = [ "//cromite_flags/services/network/public/cpp/features_h/placeholder.txt" ]
++  output_file = "services_network_public_cpp_features_h.inc"
++}
++
++cpp_bromite_include("ui_base_features_cc") {
++  inputs = [ "//cromite_flags/ui/base/features_cc/placeholder.txt" ]
++  output_file = "ui_base_features_cc.inc"
++}
++
++cpp_bromite_include("ui_base_features_h") {
++  inputs = [ "//cromite_flags/ui/base/features_h/placeholder.txt" ]
++  output_file = "ui_base_features_h.inc"
++}
++
++cpp_bromite_include("components_password_manager_core_browser_features_password_features_cc") {
++  inputs = [ "//cromite_flags/components/password_manager/core/browser/features/password_features_cc/placeholder.txt" ]
++  output_file = "components_password_manager_core_browser_features_password_features_cc.inc"
++}
++
++component("cromite_flags") {
++  deps = [
++    ":content_common_features_cc",
++    ":content_public_common_content_features_cc",
++    ":content_public_common_content_features_h",
++    ":components_content_settings_core_common_features_cc",
++    ":components_permissions_features_cc",
++    ":components_offline_pages_core_offline_page_feature_cc",
++    ":components_offline_pages_core_offline_page_feature_h",
++    ":components_password_manager_core_browser_features_password_features_cc",
++    ":media_base_media_switches_cc",
++    ":media_base_media_switches_h",
++    ":net_base_features_cc",
++    ":net_base_features_h",
++    ":chrome_common_chrome_features_cc",
++    ":chrome_browser_about_flags_cc",
++    ":chrome_browser_flags_android_chrome_feature_list_cc",
++    ":chrome_browser_flags_android_chrome_feature_list_h",
++    ":chrome_browser_ui_ui_features_cc",
++    ":chrome_browser_browser_features_cc",
++    ":chrome_browser_browser_features_h",
++    ":services_network_public_cpp_features_cc",
++    ":services_network_public_cpp_features_h",
++    ":third_party_blink_common_features_cc",
++    ":third_party_blink_common_features_h",
++    ":ui_base_features_cc",
++    ":ui_base_features_h",
++  ]
++}
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/placeholder.txt b/cromite_flags/chrome/browser/about_flags_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/about_flags_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/chrome/browser/browser_features_cc/placeholder.txt b/cromite_flags/chrome/browser/browser_features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/browser_features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/chrome/browser/browser_features_h/placeholder.txt b/cromite_flags/chrome/browser/browser_features_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/browser_features_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/placeholder.txt b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/chrome/browser/flags/android/chrome_feature_list_h/placeholder.txt b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/chrome/browser/ui/ui_features_cc/placeholder.txt b/cromite_flags/chrome/browser/ui/ui_features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/ui/ui_features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/chrome/common/chrome_features_cc/placeholder.txt b/cromite_flags/chrome/common/chrome_features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/common/chrome_features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/chrome/common/chrome_features_h/placeholder.txt b/cromite_flags/chrome/common/chrome_features_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/common/chrome_features_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/components/content_settings/core/common/features_cc/placeholder.txt b/cromite_flags/components/content_settings/core/common/features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/components/content_settings/core/common/features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/components/offline_pages/core/offline_page_feature_cc/placeholder.txt b/cromite_flags/components/offline_pages/core/offline_page_feature_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/components/offline_pages/core/offline_page_feature_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/components/offline_pages/core/offline_page_feature_h/placeholder.txt b/cromite_flags/components/offline_pages/core/offline_page_feature_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/components/offline_pages/core/offline_page_feature_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/components/password_manager/core/browser/features/password_features_cc/placeholder.txt b/cromite_flags/components/password_manager/core/browser/features/password_features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/components/password_manager/core/browser/features/password_features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/components/permissions/features_cc/placeholder.txt b/cromite_flags/components/permissions/features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/components/permissions/features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/content/common/features_cc/placeholder.txt b/cromite_flags/content/common/features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/content/common/features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/content/public/common/content_features_cc/placeholder.txt b/cromite_flags/content/public/common/content_features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/content/public/common/content_features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/content/public/common/content_features_h/placeholder.txt b/cromite_flags/content/public/common/content_features_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/content/public/common/content_features_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/media/base/media_switches_cc/placeholder.txt b/cromite_flags/media/base/media_switches_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/media/base/media_switches_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/media/base/media_switches_h/placeholder.txt b/cromite_flags/media/base/media_switches_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/media/base/media_switches_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/net/base/features_cc/placeholder.txt b/cromite_flags/net/base/features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/net/base/features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/net/base/features_h/placeholder.txt b/cromite_flags/net/base/features_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/net/base/features_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/services/network/public/cpp/features_cc/placeholder.txt b/cromite_flags/services/network/public/cpp/features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/services/network/public/cpp/features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/services/network/public/cpp/features_h/placeholder.txt b/cromite_flags/services/network/public/cpp/features_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/services/network/public/cpp/features_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/third_party/blink/common/features_cc/placeholder.txt b/cromite_flags/third_party/blink/common/features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/third_party/blink/common/features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/third_party/blink/common/features_h/placeholder.txt b/cromite_flags/third_party/blink/common/features_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/third_party/blink/common/features_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/ui/base/features_cc/placeholder.txt b/cromite_flags/ui/base/features_cc/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/ui/base/features_cc/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/cromite_flags/ui/base/features_h/placeholder.txt b/cromite_flags/ui/base/features_h/placeholder.txt
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/ui/base/features_h/placeholder.txt
+@@ -0,0 +1 @@
++this file is intentionally empty
+diff --git a/media/base/media_switches.cc b/media/base/media_switches.cc
+--- a/media/base/media_switches.cc
++++ b/media/base/media_switches.cc
+@@ -2040,6 +2040,7 @@ bool IsMacSckSystemLoopbackCaptureSupported() {
+ 
+ #endif  // BUILDFLAG(IS_MAC)
+ 
++#include "cromite_flags/media_base_media_switches_cc.inc"
+ #if BUILDFLAG(IS_WIN)
+ bool IsMediaFoundationD3D11VideoCaptureEnabled() {
+   return base::FeatureList::IsEnabled(kMediaFoundationD3D11VideoCapture);
+diff --git a/media/base/media_switches.h b/media/base/media_switches.h
+--- a/media/base/media_switches.h
++++ b/media/base/media_switches.h
+@@ -642,5 +642,6 @@ MEDIA_EXPORT base::TimeDelta GetAecAddedDelay();
+ MEDIA_EXPORT int GetAecDelayNumFilters();
+ #endif  // BUILDFLAG(SYSTEM_LOOPBACK_AS_AEC_REFERENCE)
+ }  // namespace media
++#include "cromite_flags/media_base_media_switches_h.inc"
+ 
+ #endif  // MEDIA_BASE_MEDIA_SWITCHES_H_
+diff --git a/net/base/features.cc b/net/base/features.cc
+--- a/net/base/features.cc
++++ b/net/base/features.cc
+@@ -1181,6 +1181,7 @@ BASE_FEATURE(kCookieMonsterPerKeyDelete, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kProactiveIpPoolingForInFlightJobs,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
++#include "cromite_flags/net_base_features_cc.inc"
+ }  // namespace net::features
+ 
+diff --git a/net/base/features.h b/net/base/features.h
+--- a/net/base/features.h
++++ b/net/base/features.h
+@@ -1176,6 +1176,7 @@
+ // Enables proactively pooling and cancelling in-flight HTTP/2 and QUIC
+ // connection attempts when a concurrent session activates on one of their
+ // resolved IP endpoints.
+ NET_EXPORT BASE_DECLARE_FEATURE(kProactiveIpPoolingForInFlightJobs);
+ 
++#include "cromite_flags/net_base_features_h.inc"
+ }  // namespace net::features
+diff --git a/services/network/public/cpp/features.cc b/services/network/public/cpp/features.cc
+--- a/services/network/public/cpp/features.cc
++++ b/services/network/public/cpp/features.cc
+@@ -568,6 +568,7 @@
+                    kDnsHostMappingExperimentRules,
+                    &kDnsHostMappingExperiment,
+                    /*name=*/"rules",
+                    /*default_value=*/"");
+ 
++#include "cromite_flags/services_network_public_cpp_features_cc.inc"
+ }  // namespace network::features
+diff --git a/services/network/public/cpp/features.h b/services/network/public/cpp/features.h
+--- a/services/network/public/cpp/features.h
++++ b/services/network/public/cpp/features.h
+@@ -434,6 +434,7 @@
+ COMPONENT_EXPORT(NETWORK_CPP_FLAGS_AND_SWITCHES)
+ BASE_DECLARE_FEATURE(kDnsHostMappingExperiment);
+ COMPONENT_EXPORT(NETWORK_CPP_FLAGS_AND_SWITCHES)
+ BASE_DECLARE_FEATURE_PARAM(std::string, kDnsHostMappingExperimentRules);
+ 
++#include "cromite_flags/services_network_public_cpp_features_h.inc"
+ }  // namespace network::features
+diff --git a/third_party/blink/common/features.cc b/third_party/blink/common/features.cc
+--- a/third_party/blink/common/features.cc
++++ b/third_party/blink/common/features.cc
+@@ -2576,4 +2576,5 @@ bool IsXrDevice() {
+ //
+ // DO NOT ADD NEW FEATURES HERE.
+ 
++#include "cromite_flags/third_party_blink_common_features_cc.inc"
+ }  // namespace blink::features
+diff --git a/third_party/blink/public/common/features.h b/third_party/blink/public/common/features.h
+--- a/third_party/blink/public/common/features.h
++++ b/third_party/blink/public/common/features.h
+@@ -1926,6 +1926,7 @@ BLINK_COMMON_EXPORT bool IsXrDevice();
+ //
+ // DO NOT ADD NEW FEATURES HERE.
+ 
++#include "cromite_flags/third_party_blink_common_features_h.inc"
+ }  // namespace features
+ }  // namespace blink
+ 
+diff --git a/ui/base/ui_base_features.cc b/ui/base/ui_base_features.cc
+--- a/ui/base/ui_base_features.cc
++++ b/ui/base/ui_base_features.cc
+@@ -565,5 +565,6 @@
+ bool IsThemeChangeOptimizationV2Enabled() {
+   return base::FeatureList::IsEnabled(kThemeChangeOptimizationV2);
+ }
+ 
++#include "cromite_flags/ui_base_features_cc.inc"
+ }  // namespace features
+diff --git a/ui/base/ui_base_features.h b/ui/base/ui_base_features.h
+--- a/ui/base/ui_base_features.h
++++ b/ui/base/ui_base_features.h
+@@ -389,8 +389,9 @@ bool IsWebUIRoundedIconsEnabled();
+ COMPONENT_EXPORT(UI_BASE_FEATURES)
+ bool IsColorIdCssStyleSheetOptimizationEnabled();
+ COMPONENT_EXPORT(UI_BASE_FEATURES)
+ bool IsThemeChangeOptimizationV2Enabled();
+ 
++#include "cromite_flags/ui_base_features_h.inc"
+ }  // namespace features
+ 
+ #endif  // UI_BASE_UI_BASE_FEATURES_H_
