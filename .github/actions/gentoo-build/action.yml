@@ -99,7 +99,11 @@ runs:
         # Trace the unlink/rename syscalls (strace -f) and poll the bcache
         # state every 0.2s to find which process removes the files and when.
         docker exec gentoo emerge --getbinpkg -q dev-debug/strace 2>&1 | tail -2 || echo "strace unavailable"
-        docker exec -d gentoo bash -c 'rm -f /tmp/bcpoll.log; while :; do echo "$(date +%s) $(find /var/cache/binhost -type f 2>/dev/null | sed "s|^/var/cache/binhost/||" | tr "\n" " ")"; sleep 0.2; done >> /tmp/bcpoll.log'
+        # the poller records its own pid: pkill -f would match the wrapping
+        # bash -c command line (which contains the pattern) and kill itself,
+        # surfacing as exit 143 from docker exec, which aborts this step
+        # (the runner executes step scripts with errexit)
+        docker exec -d gentoo bash -c 'echo $$ > /tmp/bcpoll.pid; rm -f /tmp/bcpoll.log; while :; do echo "$(date +%s) $(find /var/cache/binhost -type f 2>/dev/null | sed "s|^/var/cache/binhost/||" | tr "\n" " ")"; sleep 0.2; done >> /tmp/bcpoll.log' || true
         if docker exec gentoo command -v strace > /dev/null 2>&1; then
           tr="strace -f -tt -e trace=unlink,unlinkat,rename,renameat,renameat2,link,linkat -o /tmp/bctrace.log"
         else
@@ -108,7 +112,7 @@ runs:
         rc=0
         timeout 25m docker exec -e ATOM="${{ inputs.atom }}" gentoo \
           bash -c "$tr emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \"\$ATOM\"" 2>&1 | tee deps.log || rc=$?
-        docker exec gentoo bash -c 'pkill -f "sleep 0.2" 2>/dev/null || true'
+        docker exec gentoo bash -c 'kill "$(cat /tmp/bcpoll.pid 2>/dev/null)" 2>/dev/null || true' || true
         docker cp gentoo:/tmp/bctrace.log bctrace.log 2>/dev/null || true
         docker cp gentoo:/tmp/bcpoll.log bcpoll.log 2>/dev/null || true
         if [[ $rc -eq 124 ]]; then
