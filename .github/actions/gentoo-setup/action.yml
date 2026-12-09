@@ -88,17 +88,26 @@ runs:
         # keywords its build needs (the release ebuild plus the testing-only
         # toolchain)
         if [[ -n "${{ inputs.accept-keywords }}" ]]; then
-          docker exec -i gentoo bash -c 'cat > /tmp/accept-keywords' <<'EOF'
+          if [[ "${{ inputs.minimal }}" == "true" ]]; then
+            # --nodeps resolution ignores /etc/portage/package.accept_keywords
+            # (only the global ACCEPT_KEYWORDS applies), so the requested
+            # keywords are mirrored into make.conf instead (a later
+            # ACCEPT_KEYWORDS line overrides the base one written above)
+            kws=$(printf '%s\n' "${{ inputs.accept-keywords }}" | awk '{for(i=2;i<=NF;i++) print $i}' | sort -u | xargs)
+            printf 'ACCEPT_KEYWORDS="amd64 %s"\n' "$kws" | docker exec -i gentoo bash -c 'cat >> /etc/portage/make.conf'
+          else
+            docker exec -i gentoo bash -c 'cat > /tmp/accept-keywords' <<'EOF'
         ${{ inputs.accept-keywords }}
         EOF
-          docker exec gentoo bash -c '
-            f=/etc/portage/package.accept_keywords
-            if [[ -d "$f" ]]; then
-              mv /tmp/accept-keywords "$f/ci-build.conf"
-            else
-              cat /tmp/accept-keywords >> "$f"
-            fi
-          '
+            docker exec gentoo bash -c '
+              f=/etc/portage/package.accept_keywords
+              if [[ -d "$f" ]]; then
+                mv /tmp/accept-keywords "$f/ci-build.conf"
+              else
+                cat /tmp/accept-keywords >> "$f"
+              fi
+            '
+          fi
         fi
 
         # the binhost is only needed for a cold start (or a set saved before the

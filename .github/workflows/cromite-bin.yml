@@ -100,7 +100,7 @@ jobs:
         with:
           minimal: true
           accept-keywords: |
-            www-client/cromite-bin *
+            www-client/cromite-bin ~amd64 amd64
 
       - name: Build
         if: steps.atoms.outputs.atoms != ''
@@ -189,7 +189,7 @@ jobs:
         with:
           minimal: true
           accept-keywords: |
-            www-client/cromite-bin *
+            www-client/cromite-bin ~amd64 amd64
 
       - name: Apply USE flags
         if: steps.atoms.outputs.atoms != ''
