@@ -44,6 +44,39 @@ runs:
           sleep infinity
         docker exec gentoo bash -c 'uname -a; emerge --version | head -1; wget --version | head -1'
 
+    # Binpkgs fetched from the binhost land in /var/cache/binhost and are
+    # wiped ~2s after an emerge exits (cause unknown; see the bcache-diag
+    # artifacts), and only files that reach PKGDIR survive into the saved
+    # deps set. So copy every completed binpkg out of the bcache as soon as
+    # it appears: a final-name file is complete (the fetcher renames
+    # <name>.partial -> <name>), the copy is atomic (cp to .partial, then
+    # rename), existing set files are never overwritten, and *.partial*
+    # (in-flight downloads and their lockfiles) are ignored. It runs for the
+    # whole job (dies with the container): the setup, deps and build emerges
+    # all fetch into the same bcache.
+    - name: Start binhost scavenger
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker exec -d gentoo bash -c '
+          b=/var/cache/binhost
+          d=/workspace/binpkgs
+          mkdir -p "$d"
+          while :; do
+            for repo in "$b"/*/; do
+              [[ -d "$repo" ]] || continue
+              while IFS= read -r -d "" f; do
+                rel="${f#"$b"/}"
+                rel="${rel#*/}"
+                [[ -f "$d/$rel" ]] && continue
+                mkdir -p "$(dirname "$d/$rel")"
+                cp -p "$f" "$d/$rel.partial" 2>/dev/null && mv -f "$d/$rel.partial" "$d/$rel"
+              done < <(find "$repo" -type f ! -name "*.partial*" -print0)
+            done
+            sleep 0.5
+          done
+        '
+
     - name: Configure portage
       shell: bash
       run: |
