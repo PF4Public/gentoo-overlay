@@ -8,7 +8,7 @@ CHROMIUM_LANGS="af am ar as az be bg bn bs ca cs cy da de el en-GB es es-419 et 
 	nb ne nl or pa pl pt-BR pt-PT ro ru si sk sl sq sr sr-Latn sv sw ta te th tr uk ur uz
 	vi zh-CN zh-HK zh-TW zu"
 
-inherit chromium-2 desktop readme.gentoo-r1 xdg-utils
+inherit chromium-2 desktop xdg
 
 DESCRIPTION="Modifications to Chromium for removing Google integration and enhancing privacy"
 HOMEPAGE="https://www.chromium.org/Home https://github.com/ungoogled-software/ungoogled-chromium"
@@ -17,17 +17,18 @@ SRC_URI="
 	amd64? ( ${DL_URL}/x86-64.tar.bz2 -> ${PF}-x86-64.tar.bz2 )"
 	# x86? ( ${DL_URL}/i686.tar.bz2 -> ${PF}-i686.tar.bz2 )"
 
-RESTRICT="mirror"
+S="${WORKDIR}"
 
 LICENSE="BSD"
 SLOT="0"
 KEYWORDS="~amd64"
 IUSE="convert-dict widevine"
 
+RESTRICT="mirror"
 REQUIRED_USE="
 	x86? ( !widevine )"
 
-CDEPEND="
+RDEPEND="
 	x11-libs/libX11
 	x11-libs/libXcomposite
 	x11-libs/libXcursor
@@ -58,42 +59,18 @@ CDEPEND="
 	x11-libs/pango
 	media-libs/flac
 	>=media-libs/libwebp-0.4.0
-	sys-libs/zlib[minizip]
 	>=media-libs/libavif-1.2.0
 	app-accessibility/at-spi2-core
 	x11-libs/gtk+:3[X]
 	media-libs/lcms
-	dev-libs/libxslt"
-
-RDEPEND="${CDEPEND}
+	dev-libs/libxslt
 	>=www-client/chromium-common-2
 	x11-misc/xdg-utils
 	virtual/opengl
 	virtual/ttf-fonts"
 
-DISABLE_AUTOFORMATTING="yes"
-DOC_CONTENTS="
-Some web pages may require additional fonts to display properly.
-Try installing some of the following packages if some characters
-are not displayed properly:
-- media-fonts/arphicfonts
-- media-fonts/droid
-- media-fonts/ipamonafont
-- media-fonts/noto
-- media-fonts/noto-emoji
-- media-fonts/ja-ipafonts
-- media-fonts/takao-fonts
-- media-fonts/wqy-microhei
-- media-fonts/wqy-zenhei
-
-To fix broken icons on the Downloads page, you should install an icon
-theme that covers the appropriate MIME types, and configure this as your
-GTK+ icon theme.
-
-For native file dialogs in KDE, install kde-apps/kdialog."
-
 QA_PREBUILT="*"
-S="${WORKDIR}"
+CHROMIUM_HOME="/opt/chromium-browser"
 
 pkg_pretend() {
 	if ! use widevine; then
@@ -117,7 +94,6 @@ src_install() {
 	done
 	[[ -d "usr/$(get_libdir)/${browser}" ]] || die "cannot find the ungoogled-chromium-browser directory in the tarball"
 
-	local CHROMIUM_HOME="/opt/chromium-browser"
 	exeinto "${CHROMIUM_HOME}"
 	doexe ./usr/$(get_libdir)/${browser}/chrome
 	#* https://github.com/ungoogled-software/ungoogled-chromium/pull/3563
@@ -155,6 +131,9 @@ src_install() {
 	insinto "${CHROMIUM_HOME}"
 	doins ./usr/$(get_libdir)/${browser}/*.bin
 	doins ./usr/$(get_libdir)/${browser}/*.pak
+	if [[ -d "./usr/$(get_libdir)/${browser}/hyphen-data" ]]; then
+		doins -r "./usr/$(get_libdir)/${browser}/hyphen-data"
+	fi
 	doins ./usr/$(get_libdir)/${browser}/*.so
 	doins ./usr/$(get_libdir)/${browser}/icudtl.dat
 
@@ -166,6 +145,7 @@ src_install() {
 	if [[ -d out/Release/swiftshader ]]; then
 		insinto "${CHROMIUM_HOME}/swiftshader"
 		doins ./usr/$(get_libdir)/${browser}/swiftshader/*.so
+		insinto "${CHROMIUM_HOME}"
 	fi
 
 	use widevine && dosym "../../usr/$(get_libdir)/${browser}/WidevineCdm" "${CHROMIUM_HOME}/WidevineCdm"
@@ -200,13 +180,6 @@ src_install() {
 	sed -i '/chromium-browser/{s++chromium-browser-bin+;h};${x;/./{x;q0};x;q1}' \
 			./usr/share/gnome-control-center/default-apps/${browser}.xml || die
 	newins ./usr/share/gnome-control-center/default-apps/${browser}.xml chromium-browser-bin.xml
-
-	readme.gentoo_create_doc
-}
-
-pkg_postrm() {
-	xdg_icon_cache_update
-	xdg_desktop_database_update
 }
 
 pkg_postinst() {
@@ -219,8 +192,4 @@ pkg_postinst() {
 		elog "widevine requires binary plugins, which are distributed separately"
 		elog "Make sure you have www-plugins/chrome-binary-plugins installed"
 	fi
-
-	xdg_icon_cache_update
-	xdg_desktop_database_update
-	readme.gentoo_print_elog
 }
