@@ -28,10 +28,7 @@ env:
   # applied on top of. Flags the ebuild does not define are filtered
   # out by the resolve job.
   BUILD_USE: >-
-    -suid optimize-webui -system-av1 -system-ffmpeg -system-harfbuzz
-    -system-icu -system-jsoncpp -system-libevent -system-libusb
-    -system-openh264 -system-png -system-re2 -system-snappy -system-libvpx
-    -system-openjpeg -system-zstd -qt5 -qt6 -hevc convert-dict pulseaudio
+    -suid optimize-webui -qt5 -qt6 -hevc convert-dict pulseaudio
     vaapi optimize-thinlto thinlto pgo widevine enable-driver -wayland
   # extra gn gen --args options, passed to the ebuild via EXTRA_GN
   EXTRA_GN: "link_pulseaudio=false"
