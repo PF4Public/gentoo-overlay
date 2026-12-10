@@ -1,0 +1,10 @@
+--- a/tools/binary_size/libsupersize/viewer/caspian/BUILD.gn
++++ b/tools/binary_size/libsupersize/viewer/caspian/BUILD.gn
+@@ -33,7 +33,6 @@
+     "//third_party/zlib",
+     "//third_party/zlib/google:compression_utils_portable",
+     "//third_party/zstd:decompress",
+-    "//third_party/zstd:headers",
+   ]
+   public_deps = [
+     "//third_party/abseil-cpp:absl",
