@@ -97,13 +97,6 @@ runs:
         rc=0
         timeout 25m docker exec -e ATOM="${{ inputs.atom }}" gentoo \
           bash -c "emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \"\$ATOM\"" 2>&1 | tee deps.log || rc=$?
-        # TEMP DIAGNOSTIC (bcache wipe): a 0.2s bcache poller (run
-        # 48385237842) saw all 177 binpkgs present at the emerge exit and
-        # none 2.3s later - the remover is an orphan spawned by this emerge,
-        # not a periodic janitor. Capture it: 15s of 0.1s-granularity
-        # bcache state plus full process lists after the emerge exits.
-        docker exec gentoo bash -c 'for i in $(seq 1 150); do echo "T=$(date +%s.%N) bcache_dir=$( [[ -d /var/cache/binhost/gentoo ]] && echo present || echo gone ) files=$(find /var/cache/binhost -type f 2>/dev/null | wc -l)"; ps -eo pid,ppid,etimes,args --no-headers 2>/dev/null; sleep 0.1; done > /tmp/bcpost.log 2>&1' || true
-        docker cp gentoo:/tmp/bcpost.log bcpost.log 2>/dev/null || true
         if [[ $rc -eq 124 ]]; then
           echo "dependency build timed out, the Build step continues it" >&2
           tail -40 deps.log
@@ -134,23 +127,14 @@ runs:
           echo "dependencies installed"
         fi
 
-    # TEMP DIAGNOSTIC (bcache wipe): the post-emerge bcache/process capture
-    - name: Upload bcache diagnostics
-      if: always() && hashFiles('bcpost.log')
-      uses: actions/upload-artifact@v7
-      with:
-        name: bcache-diag-${{ inputs.job }}
-        path: bcpost.log
-        retention-days: 3
-        overwrite: true
-
     # the binhost fetches of the deps emerge are copied out of the bcache by
     # the scavenger (gentoo-setup) as they appear, and are wiped from the
-    # bcache ~2s after the emerge exits anyway (see the bcache-diag
-    # artifacts); this merge catches the tail and rebuilds the PKGDIR index
-    # and marker, so the saved set is binhost-complete. This step is skipped
-    # when the deps emerge failed hard (the job then ends, and the end-of-job
-    # collect in deps-save is the last capture point anyway).
+    # bcache a few seconds after the emerge exits (observed in runs
+    # 48385237842 and 48404481161); this merge catches the tail and rebuilds
+    # the PKGDIR index and marker, so the saved set is binhost-complete. This
+    # step is skipped when the deps emerge failed hard (the job then ends,
+    # and the end-of-job collect in deps-save is the last capture point
+    # anyway).
     - name: Collect binhost binpkgs
       uses: ./.github/actions/bc-collect
 
