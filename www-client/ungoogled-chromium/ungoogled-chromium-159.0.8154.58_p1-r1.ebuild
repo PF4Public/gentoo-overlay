@@ -935,6 +935,7 @@ src_prepare() {
 		"${FILESDIR}/chromium-158-gn-fixes.patch"
 		"${FILESDIR}/chromium-157-bindgen-libclang-paths.patch"
 		"${FILESDIR}/cr159-compiler.patch"
+		"${FILESDIR}/chromium-159-caspian-unbundled-zstd.patch"
 	)
 
 	# So many fontconfig magic numbers to cover
