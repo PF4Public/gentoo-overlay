@@ -52,6 +52,7 @@ CROMITE_COMMIT_ID="b070513ccc5e155d6c3e81200514f8dee27de71c"
 declare -A CHROMIUM_COMMITS=(
 	# ["27f8690db999f6e56f0af7a9ea3d28a019ed72ca"]="." #152+
 	["-cf94ed446320d35c8613ed9b3ffb6e6a61bfcb5f"]="." # ffmpeg 9
+	["f04462311f17e0272b125f6bd7278d80fa894563"]="." # fix build with unbundled zstd (#552)
 	# ["-162dc276a85b4f7d353adbe312d05d8e7a4c28e3"]="." # 157: chromium-157-ffmpeg-it35-revert.patch
 	# ["-bf6be9310a07b981edf81e0ac9b89dead09be35c"]="." # ffmpeg 9
 	# ["-c72c7b0971e3e31974b0adea0dac42278e22e3b0"]="third_party/devtools-frontend/src" # need gn >= 2459
@@ -935,7 +936,6 @@ src_prepare() {
 		"${FILESDIR}/chromium-158-gn-fixes.patch"
 		"${FILESDIR}/chromium-157-bindgen-libclang-paths.patch"
 		"${FILESDIR}/cr159-compiler.patch"
-		"${FILESDIR}/chromium-159-caspian-unbundled-zstd.patch"
 	)
 
 	# So many fontconfig magic numbers to cover
@@ -1702,6 +1702,7 @@ src_prepare() {
 		third_party/oak
 		third_party/omnibox_proto
 		third_party/one_euro_filter
+		third_party/openh264rs
 		third_party/openscreen
 		third_party/openscreen/src/third_party/
 		third_party/openscreen/src/third_party/tinycbor/src/src
