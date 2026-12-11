@@ -256,7 +256,12 @@ diff --git a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creat
 diff --git a/third_party/blink/renderer/core/html/canvas/text_metrics.cc b/third_party/blink/renderer/core/html/canvas/text_metrics.cc
 --- a/third_party/blink/renderer/core/html/canvas/text_metrics.cc
 +++ b/third_party/blink/renderer/core/html/canvas/text_metrics.cc
-@@ -68,6 +68,24 @@
+@@ -63,20 +63,38 @@
+   visitor->Trace(baselines_);
+   visitor->Trace(shaped_text_);
+   ScriptWrappable::Trace(visitor);
+ }
+ 
  TextMetrics::TextMetrics(ShapedText& shaped_text)
      : baselines_(Baselines::Create()), shaped_text_(&shaped_text) {
    InitFromShapedText();
@@ -281,6 +286,15 @@ diff --git a/third_party/blink/renderer/core/html/canvas/text_metrics.cc b/third
 +}
 +
  TextMetrics::TextMetrics(ShapedText& shaped_text,
+                          uint32_t start,
+                          uint32_t end,
+                          double run_x,
+                          double run_width,
+                          const SimpleFontData* font_data)
+     : baselines_(Baselines::Create()), shaped_text_(&shaped_text) {
+   const Font* font = shaped_text_->GetFont();
+   const SimpleFontData* effective_font_data =
+       font_data ? font_data : (font ? font->PrimaryFont() : nullptr);
 diff --git a/third_party/blink/renderer/core/html/canvas/text_metrics.h b/third_party/blink/renderer/core/html/canvas/text_metrics.h
 --- a/third_party/blink/renderer/core/html/canvas/text_metrics.h
 +++ b/third_party/blink/renderer/core/html/canvas/text_metrics.h
@@ -651,7 +665,11 @@ diff --git a/third_party/blink/renderer/platform/graphics/static_bitmap_image.cc
 diff --git a/third_party/blink/renderer/platform/graphics/static_bitmap_image.h b/third_party/blink/renderer/platform/graphics/static_bitmap_image.h
 --- a/third_party/blink/renderer/platform/graphics/static_bitmap_image.h
 +++ b/third_party/blink/renderer/platform/graphics/static_bitmap_image.h
-@@ -39,7 +39,9 @@
+@@ -35,20 +35,22 @@
+       const SkImageInfo&,
+       const gfx::HDRMetadata&,
+       ImageOrientation = ImageOrientationEnum::kDefault);
+ 
    explicit StaticBitmapImage(ImageOrientation orientation)
        : Image(/*observer=*/nullptr,
                /*is_multipart=*/false,
@@ -663,6 +681,13 @@ diff --git a/third_party/blink/renderer/platform/graphics/static_bitmap_image.h 
    bool IsStaticBitmapImage() const override { return true; }
  
    // Methods overridden by all sub-classes
+   ~StaticBitmapImage() override = default;
+ 
+   gfx::Size SizeWithConfig(SizeConfig) const final;
+ 
+   // Methods have common implementation for all sub-classes
+   bool FirstFrameIsComplete() override { return true; }
+   void DestroyDecodedData() override {}
 diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
 --- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
 +++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5

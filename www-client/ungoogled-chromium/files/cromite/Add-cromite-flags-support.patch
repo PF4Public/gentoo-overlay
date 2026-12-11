@@ -1357,7 +1357,12 @@ diff --git a/net/base/features.cc b/net/base/features.cc
 diff --git a/net/base/features.h b/net/base/features.h
 --- a/net/base/features.h
 +++ b/net/base/features.h
-@@ -1176,6 +1176,7 @@
+@@ -1171,14 +1171,15 @@
+ // Enables checking all resolved IP endpoints (and preserving DNS aliases) for
+ // post-handshake cross-origin IP pooling in QUIC and HTTP/2 when concurrent
+ // connection attempts complete.
+ NET_EXPORT BASE_DECLARE_FEATURE(kPostHandshakeIpPoolingAllEndpoints);
+ 
  // Enables proactively pooling and cancelling in-flight HTTP/2 and QUIC
  // connection attempts when a concurrent session activates on one of their
  // resolved IP endpoints.
@@ -1365,6 +1370,9 @@ diff --git a/net/base/features.h b/net/base/features.h
  
 +#include "cromite_flags/net_base_features_h.inc"
  }  // namespace net::features
+ 
+ #endif  // NET_BASE_FEATURES_H_
+ 
 diff --git a/services/network/public/cpp/features.cc b/services/network/public/cpp/features.cc
 --- a/services/network/public/cpp/features.cc
 +++ b/services/network/public/cpp/features.cc
@@ -1379,7 +1387,12 @@ diff --git a/services/network/public/cpp/features.cc b/services/network/public/c
 diff --git a/services/network/public/cpp/features.h b/services/network/public/cpp/features.h
 --- a/services/network/public/cpp/features.h
 +++ b/services/network/public/cpp/features.h
-@@ -434,6 +434,7 @@
+@@ -429,13 +429,14 @@
+ // When enabled, applies strictly validated DNS host-mapping rules (restricted
+ // to exact `MAP <source_host> <target_host>` clauses within `google.com`) from
+ // `kDnsHostMappingExperimentRules` when constructing a `NetworkContext`'s
+ // `HostResolver`, unless `--host-resolver-rules` or `--host-rules` is present
+ // on the command line.
  COMPONENT_EXPORT(NETWORK_CPP_FLAGS_AND_SWITCHES)
  BASE_DECLARE_FEATURE(kDnsHostMappingExperiment);
  COMPONENT_EXPORT(NETWORK_CPP_FLAGS_AND_SWITCHES)
@@ -1387,6 +1400,8 @@ diff --git a/services/network/public/cpp/features.h b/services/network/public/cp
  
 +#include "cromite_flags/services_network_public_cpp_features_h.inc"
  }  // namespace network::features
+ 
+ #endif  // SERVICES_NETWORK_PUBLIC_CPP_FEATURES_H_
 diff --git a/third_party/blink/common/features.cc b/third_party/blink/common/features.cc
 --- a/third_party/blink/common/features.cc
 +++ b/third_party/blink/common/features.cc
