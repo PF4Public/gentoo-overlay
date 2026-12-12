@@ -1,0 +1,85 @@
+name: bcache location test
+
+# TEMPORARY experiment (workflow_dispatch only, never auto-runs). Verifies
+# whether setting `location = /workspace/binpkgs` (PKGDIR) in the binhost's
+# binrepos.conf makes fetched binpkgs land directly in PKGDIR (so they ride
+# the deps set and are reusable) AND stops the re-download: with a location
+# set, download_required (portage dbapi/bintree.py) switches from "always
+# True" to a local SIZE+MTIME check, and BinpkgFetcher.sync_timestamp stamps
+# the fetched file's mtime to the binhost's _mtime_, so the check passes.
+# Three small ugc dependency binpkgs (in the official binhost, absent from
+# the stage3) are fetched, located, unmerged, and re-emerged. Delete this
+# workflow once the verdict is in.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    if: github.repository == 'PF4Public/gentoo-overlay'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Gentoo setup
+        uses: ./.github/actions/gentoo-setup
+
+      - name: Point the binhost at PKGDIR
+        run: |
+          set -euo pipefail
+          docker exec gentoo mkdir -p /workspace/binpkgs
+          docker exec gentoo bash -c '
+            f=/etc/portage/binrepos.conf
+            if [[ -d "$f" ]]; then
+              target="$f/gentoo-binhost.conf"
+            else
+              target="$f"
+            fi
+            grep -q "^location" "$target" 2>/dev/null || \
+              sed -i "/^\[gentoo-binhost\]/a location = /workspace/binpkgs" "$target"
+            echo "--- binrepos config now ---"
+            cat "$target"
+          '
+
+      - name: Run 1 (fresh fetch with location set)
+        run: |
+          set -uo pipefail
+          docker exec gentoo emerge --getbinpkg -v1 x11-libs/pixman dev-lang/lua dev-libs/blake3 2>&1 | tee run1.log || true
+          echo "=== RUN1 where did the files land? ==="
+          docker exec gentoo bash -c '
+            echo "--- /var/cache/binhost:"
+            find /var/cache/binhost -type f 2>/dev/null | sed "s|/var/cache/binhost/||" | sort
+            echo "--- /workspace/binpkgs:"
+            find /workspace/binpkgs -type f 2>/dev/null | sed "s|/workspace/binpkgs/||" | sort
+          '
+
+      - name: Unmerge (so run 2 re-resolves instead of seeing installed atoms)
+        run: docker exec gentoo emerge --unmerge -q x11-libs/pixman dev-lang/lua dev-libs/blake3 || true
+
+      - name: Run 2 (re-resolve; expect 0 KiB if the guard works)
+        run: |
+          set -uo pipefail
+          docker exec gentoo emerge --getbinpkg -v1 x11-libs/pixman dev-lang/lua dev-libs/blake3 2>&1 | tee run2.log || true
+          echo "=== RUN2 where are the files now? ==="
+          docker exec gentoo bash -c '
+            echo "--- /var/cache/binhost:"
+            find /var/cache/binhost -type f 2>/dev/null | sed "s|/var/cache/binhost/||" | sort
+            echo "--- /workspace/binpkgs:"
+            find /workspace/binpkgs -type f 2>/dev/null | sed "s|/workspace/binpkgs/||" | sort
+          '
+
+      - name: Verdict
+        run: |
+          echo "===== RUN1 summary line ====="
+          grep -E "Total: [0-9]+ packages?" run1.log || echo "(no Total line)"
+          echo "===== RUN2 summary line ====="
+          grep -E "Total: [0-9]+ packages?" run2.log || echo "(no Total line)"
+          echo "===== RUN2 downloads (the guard: 0 KiB == no re-download) ====="
+          grep -oE "Size of downloads: [0-9]+ KiB" run2.log || echo "(none)"
+          echo "===== RUN1 downloads (baseline: should be > 0) ====="
+          grep -oE "Size of downloads: [0-9]+ KiB" run1.log || echo "(none)"
