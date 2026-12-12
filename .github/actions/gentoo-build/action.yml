@@ -72,7 +72,11 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        tag=$(grep -oE 'PORTAGE_TAG=[0-9]{8}' <<< "${BUILD_ARGS}" | head -1 | cut -d= -f2)
+        # BUILD_ARGS is empty for the main workflows (no override): grep finding
+        # nothing exits 1, which under the runner's errexit+pipefail would kill
+        # the step before the Dockerfile fallback below runs. || true absorbs
+        # the no-match so tag stays empty and the fallback populates it.
+        tag=$(grep -oE 'PORTAGE_TAG=[0-9]{8}' <<< "${BUILD_ARGS}" | head -1 | cut -d= -f2 || true)
         [[ -n "$tag" ]] || tag=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' \
           .github/actions/gentoo-setup/Dockerfile | head -1)
         echo "tag=$tag" >> "$GITHUB_OUTPUT"
