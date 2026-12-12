@@ -53,7 +53,7 @@ runs:
   using: composite
   steps:
     - name: Restore deps
-      id: deps
+      id: deps-restore
       uses: ./.github/actions/deps-restore
       with:
         prefix: ${{ inputs.deps-prefix }}
@@ -79,7 +79,7 @@ runs:
         echo "seed portage tag: ${tag:-<none>}"
 
     - name: Restore ci-image-check seed
-      if: steps.deps.outputs.restored != 'true' && steps.pintag.outputs.tag != ''
+      if: steps.deps-restore.outputs.restored != 'true' && steps.pintag.outputs.tag != ''
       uses: ./.github/actions/deps-restore
       with:
         prefix: ci-seed-${{ steps.pintag.outputs.tag }}
