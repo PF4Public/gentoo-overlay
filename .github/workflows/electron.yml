@@ -29,7 +29,7 @@ env:
   # out by the resolve job.
   BUILD_USE: >-
     -suid optimize-webui -qt5 -qt6 -hevc convert-dict pulseaudio
-    vaapi optimize-thinlto thinlto pgo widevine enable-driver -wayland
+    vaapi widevine enable-driver -wayland
   # extra gn gen --args options, passed to the ebuild via EXTRA_GN
   EXTRA_GN: "link_pulseaudio=false"
   # llvm-r1 slots to build with: the unsigned slots are enabled, every
@@ -966,4 +966,3 @@ jobs:
           # release explicitly; --ref checks out the tag so it resolves
           # this version
           gh workflow run electron-release.yml --ref "${tag}"
-
