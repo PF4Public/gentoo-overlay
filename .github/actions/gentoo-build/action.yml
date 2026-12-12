@@ -127,14 +127,14 @@ runs:
           echo "dependencies installed"
         fi
 
-    # the binhost fetches of the deps emerge are copied out of the bcache by
-    # the scavenger (gentoo-setup) as they appear, and are wiped from the
-    # bcache a few seconds after the emerge exits (observed in runs
-    # 48385237842 and 48404481161); this merge catches the tail and rebuilds
-    # the PKGDIR index and marker, so the saved set is binhost-complete. This
-    # step is skipped when the deps emerge failed hard (the job then ends,
-    # and the end-of-job collect in deps-save is the last capture point
-    # anyway).
+    # the binhost is configured at location = PKGDIR (gentoo-setup), so the
+    # deps emerge's fetched binpkgs land directly in PKGDIR and portage's
+    # download_required size+mtime guard stops re-downloads on the next run.
+    # This step (bc-collect) is the safety net: it merges any bcache
+    # leftovers into PKGDIR and rebuilds the Packages index, so the saved set
+    # is complete and resolvable. It is skipped when the deps emerge failed
+    # hard (the job then ends, and the end-of-job collect in deps-save is the
+    # last safety net anyway).
     - name: Collect binhost binpkgs
       uses: ./.github/actions/bc-collect
 
