@@ -53,9 +53,36 @@ runs:
   using: composite
   steps:
     - name: Restore deps
+      id: deps
       uses: ./.github/actions/deps-restore
       with:
         prefix: ${{ inputs.deps-prefix }}
+
+    # ci-image-check saves the dependency set it installed for each candidate
+    # portage tag (ci-seed-<tag>, retention 14d) and its pin job keeps only
+    # the winner's. Seed a cold first run from that winner-tag set so it does
+    # not re-fetch the binhost bulk; a warm run already has its own set, so
+    # the seed is restored only when the own restore came up cold. The tag is
+    # the build-arg override when given, else the Dockerfile pin the image is
+    # built with.
+    - name: Read pinned portage tag
+      id: pintag
+      env:
+        BUILD_ARGS: ${{ inputs.build-args }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        tag=$(grep -oE 'PORTAGE_TAG=[0-9]{8}' <<< "${BUILD_ARGS}" | head -1 | cut -d= -f2)
+        [[ -n "$tag" ]] || tag=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' \
+          .github/actions/gentoo-setup/Dockerfile | head -1)
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "seed portage tag: ${tag:-<none>}"
+
+    - name: Restore ci-image-check seed
+      if: steps.deps.outputs.restored != 'true' && steps.pintag.outputs.tag != ''
+      uses: ./.github/actions/deps-restore
+      with:
+        prefix: ci-seed-${{ steps.pintag.outputs.tag }}
 
     - name: Gentoo setup
       uses: ./.github/actions/gentoo-setup

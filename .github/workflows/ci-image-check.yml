@@ -303,6 +303,7 @@ jobs:
           echo "verdict: $(cat .verdict)"
 
       - name: Record verdict
+        id: verdict
         if: always()
         shell: bash
         run: |
@@ -312,6 +313,7 @@ jobs:
           [ -f .verdict ] || { echo "no verdict recorded, recording fail"; echo fail > .verdict; }
           cp .verdict result.txt
           cat result.txt
+          echo "verdict=$(cat .verdict)" >> "$GITHUB_OUTPUT"
           # the binhost count is recorded even when the check fails (the pin
           # job ignores it there); "0 0" when the dep phase never ran
           [ -f binpkgs.txt ] || echo "0 0" > binpkgs.txt
@@ -325,6 +327,17 @@ jobs:
           path: |
             result.txt
             binpkgs.txt
+
+      # seed the build jobs' cold first run: save the dependency set this
+      # check installed (landed in PKGDIR directly via location=PKGDIR) under
+      # a tag-scoped prefix; the pin job keeps only the winner's copy, and the
+      # 14-day retention outlives the next weekly run as a grace period.
+      - name: Save deps seed
+        if: steps.verdict.outputs.verdict == 'pass'
+        uses: ./.github/actions/deps-save
+        with:
+          prefix: ci-seed-${{ matrix.portage }}
+          retention: '14'
 
   check-stage3:
     # the stage3 axis: a newer weekly base tag is tested against the
@@ -603,3 +616,27 @@ jobs:
             git pull --rebase origin master
             git push origin HEAD:master
           }
+
+      # keep only the winning tag's seed set: the build jobs seed from the
+      # pinned tag, so the other candidates' sets are dead weight. Strays
+      # older than the pages scanned expire on their own (14-day retention).
+      - name: Prune non-winner seed sets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINNER: ${{ steps.winner.outputs.winner }}
+        run: |
+          set -uo pipefail
+          [[ -n "$WINNER" ]] || { echo "no winner recorded, nothing to prune"; exit 0; }
+          page=1
+          while [[ $page -le 5 ]]; do
+            mapfile -t rows < <(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100&page=${page}" \
+              --jq '.artifacts[] | select(.name | startswith("ci-seed-")) | [.id, .name] | @tsv' 2>/dev/null || true)
+            [[ ${#rows[@]} -eq 0 ]] && break
+            for row in "${rows[@]}"; do
+              IFS=$'\t' read -r id name <<< "$row"
+              [[ "$name" == "ci-seed-${WINNER}-deps-"* ]] && continue
+              echo "deleting non-winner seed artifact $id ($name)"
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id" || true
+            done
+            page=$((page + 1))
+          done
