@@ -7,12 +7,22 @@ name: bcache location test
 # set, download_required (portage dbapi/bintree.py) switches from "always
 # True" to a local SIZE+MTIME check, and BinpkgFetcher.sync_timestamp stamps
 # the fetched file's mtime to the binhost's _mtime_, so the check passes.
-# Three small ugc dependency binpkgs (in the official binhost, absent from
-# the stage3) are fetched, located, unmerged, and re-emerged. Delete this
-# workflow once the verdict is in.
+#
+# This run kills the binhost scavenger first (it would copy bcache stragglers
+# into PKGDIR and mask where the fetch actually landed) and uses eight small
+# dependency binpkgs, so the verdict shows per-atom whether location=PKGDIR
+# redirected the fetch into PKGDIR or stranded it in the bcache (the
+# prefetcher wrinkle). Delete this workflow once the verdict is in.
 
 on:
   workflow_dispatch:
+
+env:
+  # eight small ugc dependency binpkgs: present in the official binhost,
+  # absent from the stage3 base, each well under 5 MiB
+  TEST_ATOMS: >-
+    x11-libs/pixman dev-lang/lua dev-libs/blake3 dev-libs/ell
+    dev-libs/fribidi dev-libs/libuv dev-libs/simdjson dev-lang/duktape
 
 jobs:
   test:
@@ -28,6 +38,25 @@ jobs:
 
       - name: Gentoo setup
         uses: ./.github/actions/gentoo-setup
+
+      - name: Stop the binhost scavenger
+        run: |
+          set -euo pipefail
+          # the scavenger (gentoo-setup) copies bcache -> PKGDIR; with it
+          # running we cannot tell a location-redirected fetch from a copy.
+          # bracket the pattern so pkill/pgrep never match their own command
+          # line (that self-match is what made an earlier poller exit 143).
+          docker exec gentoo bash -c '
+            if pgrep -f "d=/workspace/binpk[gs]" >/dev/null; then
+              pkill -f "d=/workspace/binpk[gs]"
+              sleep 1
+            fi
+            if pgrep -f "d=/workspace/binpk[gs]" >/dev/null; then
+              echo "SCAVENGER STILL ALIVE" >&2
+              exit 1
+            fi
+            echo "scavenger stopped"
+          '
 
       - name: Point the binhost at PKGDIR
         run: |
@@ -50,10 +79,11 @@ jobs:
             cat /etc/portage/binrepos.conf/gentoo-binhost.conf
           '
 
-      - name: Run 1 (fresh fetch with location set)
+      - name: Run 1 (fresh fetch with location set, no scavenger)
         run: |
           set -uo pipefail
-          docker exec gentoo emerge --getbinpkg -v1 x11-libs/pixman dev-lang/lua dev-libs/blake3 2>&1 | tee run1.log || true
+          # shellcheck disable=SC2086
+          docker exec gentoo emerge --getbinpkg -v1 ${TEST_ATOMS} 2>&1 | tee run1.log || true
           echo "=== RUN1 where did the files land? ==="
           docker exec gentoo bash -c '
             echo "--- /var/cache/binhost:"
@@ -63,19 +93,15 @@ jobs:
           '
 
       - name: Unmerge (so run 2 re-resolves instead of seeing installed atoms)
-        run: docker exec gentoo emerge --unmerge -q x11-libs/pixman dev-lang/lua dev-libs/blake3 || true
+        run: |
+          # shellcheck disable=SC2086
+          docker exec gentoo emerge --unmerge -q ${TEST_ATOMS} || true
 
       - name: Run 2 (re-resolve; expect 0 KiB if the guard works)
         run: |
           set -uo pipefail
-          docker exec gentoo emerge --getbinpkg -v1 x11-libs/pixman dev-lang/lua dev-libs/blake3 2>&1 | tee run2.log || true
-          echo "=== RUN2 where are the files now? ==="
-          docker exec gentoo bash -c '
-            echo "--- /var/cache/binhost:"
-            find /var/cache/binhost -type f 2>/dev/null | sed "s|/var/cache/binhost/||" | sort
-            echo "--- /workspace/binpkgs:"
-            find /workspace/binpkgs -type f 2>/dev/null | sed "s|/workspace/binpkgs/||" | sort
-          '
+          # shellcheck disable=SC2086
+          docker exec gentoo emerge --getbinpkg -v1 ${TEST_ATOMS} 2>&1 | tee run2.log || true
 
       - name: Verdict
         run: |
@@ -87,3 +113,12 @@ jobs:
           grep -oE "Size of downloads: [0-9]+ KiB" run2.log || echo "(none)"
           echo "===== RUN1 downloads (baseline: should be > 0) ====="
           grep -oE "Size of downloads: [0-9]+ KiB" run1.log || echo "(none)"
+          echo "===== per-atom placement after run 1 (PKGDIR vs bcache) ====="
+          docker exec -e TEST_ATOMS="${TEST_ATOMS}" gentoo bash -c '
+            for a in $TEST_ATOMS; do
+              pkg="${a##*/}"
+              p=$(find /workspace/binpkgs -type f -path "*/${pkg}/*.gpkg.tar" 2>/dev/null | head -1)
+              b=$(find /var/cache/binhost -type f -path "*/${pkg}/*.gpkg.tar" 2>/dev/null | head -1)
+              printf "%-24s pkgdir=%s bcache=%s\n" "$a" "${p:+YES}" "${b:+YES}"
+            done
+          ' 2>/dev/null || echo "(per-atom check skipped)"
