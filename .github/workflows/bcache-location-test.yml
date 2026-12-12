@@ -33,17 +33,21 @@ jobs:
         run: |
           set -euo pipefail
           docker exec gentoo mkdir -p /workspace/binpkgs
+          # the stage3 ships its own binhost config, so replace binrepos.conf
+          # wholesale with a clean one that sets location = PKGDIR (the bcache
+          # /var/cache/binhost/<repo> is only the default portage assigns when
+          # location is unset - binrepo/config.py)
           docker exec gentoo bash -c '
-            f=/etc/portage/binrepos.conf
-            if [[ -d "$f" ]]; then
-              target="$f/gentoo-binhost.conf"
-            else
-              target="$f"
-            fi
-            grep -q "^location" "$target" 2>/dev/null || \
-              sed -i "/^\[gentoo-binhost\]/a location = /workspace/binpkgs" "$target"
+            rm -rf /etc/portage/binrepos.conf
+            mkdir -p /etc/portage/binrepos.conf
+            printf "%s\n" \
+              "[gentoo-binhost]" \
+              "sync-uri = https://distfiles.gentoo.org/releases/amd64/binpackages/23.0/x86-64/" \
+              "layout = portage-2.2" \
+              "location = /workspace/binpkgs" \
+              > /etc/portage/binrepos.conf/gentoo-binhost.conf
             echo "--- binrepos config now ---"
-            cat "$target"
+            cat /etc/portage/binrepos.conf/gentoo-binhost.conf
           '
 
       - name: Run 1 (fresh fetch with location set)
