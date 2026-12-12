@@ -3,7 +3,10 @@ description: >-
   Download the chunked state artifacts of a previous build job of this run,
   verify the sha256 and extract the package's whole portage dir back into
   the gentoo container. State is run-scoped only: it is version-specific,
-  so a set from another run is useless and never consulted.
+  so a set from another run is useless and never consulted. The chunks are
+  listed before downloading and only the existing ones are fetched, so the
+  unused slots of a set are simply absent instead of failing with
+  artifact-not-found errors.
 
 inputs:
   name:
@@ -24,129 +27,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # 20 slots, must match the slot count of the deps-save/state-save action;
-    # download-artifact only sees this run's artifacts
-    - name: Download state chunk 00
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-00
-        path: state-chunks/
-    - name: Download state chunk 01
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-01
-        path: state-chunks/
-    - name: Download state chunk 02
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-02
-        path: state-chunks/
-    - name: Download state chunk 03
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-03
-        path: state-chunks/
-    - name: Download state chunk 04
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-04
-        path: state-chunks/
-    - name: Download state chunk 05
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-05
-        path: state-chunks/
-    - name: Download state chunk 06
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-06
-        path: state-chunks/
-    - name: Download state chunk 07
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-07
-        path: state-chunks/
-    - name: Download state chunk 08
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-08
-        path: state-chunks/
-    - name: Download state chunk 09
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-09
-        path: state-chunks/
-    - name: Download state chunk 10
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-10
-        path: state-chunks/
-    - name: Download state chunk 11
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-11
-        path: state-chunks/
-    - name: Download state chunk 12
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-12
-        path: state-chunks/
-    - name: Download state chunk 13
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-13
-        path: state-chunks/
-    - name: Download state chunk 14
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-14
-        path: state-chunks/
-    - name: Download state chunk 15
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-15
-        path: state-chunks/
-    - name: Download state chunk 16
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-16
-        path: state-chunks/
-    - name: Download state chunk 17
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-17
-        path: state-chunks/
-    - name: Download state chunk 18
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-18
-        path: state-chunks/
-    - name: Download state chunk 19
-      continue-on-error: true
-      uses: actions/download-artifact@v8
-      with:
-        name: ${{ inputs.name }}-19
-        path: state-chunks/
-    - name: Reassemble and extract
+    - name: Fetch, verify and extract state
       env:
         GH_TOKEN: ${{ github.token }}
       shell: bash
@@ -154,6 +35,34 @@ runs:
         set -uo pipefail
         p="${{ inputs.name }}"
         cd "${GITHUB_WORKSPACE}"
+
+        # gh api is flaky on busy runners (transient 5xx / rate limits); retry
+        # with backoff so one blip neither kills the restore nor forces a cold
+        # build. gh_api runs `gh api "$@"` (stdout passed through); gh_dl
+        # downloads an artifact zip to a file (the dest is written only on a
+        # clean download, so a partial body never lands in the set).
+        gh_api() {
+          local attempt
+          for attempt in 1 2 3 4 5; do
+            gh api "$@" 2>/dev/null && return 0
+            sleep $((attempt * 5))
+          done
+          return 1
+        }
+        gh_dl() {
+          local path="$1" dest="$2" tmp="${2}.part" attempt
+          for attempt in 1 2 3 4 5; do
+            if gh api "$path" > "$tmp" 2>/dev/null; then
+              mv "$tmp" "$dest"
+              return 0
+            fi
+            rm -f "$tmp"
+            echo "retrying artifact download ($attempt/5): $path" >&2
+            sleep $((attempt * 5))
+          done
+          rm -f "$tmp"
+          return 1
+        }
 
         # name-filtered query: an unfiltered list is a 100-item newest-first
         # window and this repo shares artifacts with other workflows
@@ -169,6 +78,36 @@ runs:
         }
 
         mkdir -p state-chunks
+        # fetch this state's chunks: state is run-scoped, so list this run's
+        # artifacts (newest-first) and download only the ones that exist -
+        # the unused slots of a set produce no artifact-not-found errors.
+        # The saving job uploaded the chunks within minutes of each other,
+        # so the first page carrying a match holds the whole set; keep
+        # paging only while matches keep arriving (five pages at most). The
+        # meta is excluded: it is fetched by fetch_meta below, and its
+        # member would pollute the chunk set.
+        chunks=()
+        page=1
+        while [[ $page -le 5 ]]; do
+          mapfile -t rows < <(gh_api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100&page=$page" \
+            --jq ".artifacts[] | select(.name | startswith(\"${p}-\")) | select(.name != \"${p}-meta\") | [.id, .name] | @tsv" || true)
+          if [[ ${#rows[@]} -gt 0 ]]; then
+            chunks+=("${rows[@]}")
+          elif [[ ${#chunks[@]} -gt 0 ]]; then
+            break
+          fi
+          page=$((page + 1))
+        done
+        for row in "${chunks[@]}"; do
+          IFS=$'\t' read -r id name <<< "$row"
+          if ! gh_dl "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" /tmp/state-chunk.zip; then
+            echo "WARNING: could not download state chunk $name, starting cold" >&2
+            exit 0
+          fi
+          unzip -o -q /tmp/state-chunk.zip -d state-chunks/
+          rm -f /tmp/state-chunk.zip
+        done
+
         mapfile -t local < <(ls -1 state-chunks/ 2>/dev/null | grep "^${p}-" || true)
         if [[ ${#local[@]} -eq 0 ]]; then
           # no set in this run: there is no cross-run fallback, state from

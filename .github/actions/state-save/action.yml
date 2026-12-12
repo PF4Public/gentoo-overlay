@@ -19,8 +19,8 @@ runs:
   using: composite
   steps:
     # 20 slots x 1900 MiB zstd ~= 38 GiB compressed max (~90 GiB raw out/ dir)
-    # If the state ever outgrows this, raise the slot count here and in
-    # the matching state-restore action.
+    # If the state ever outgrows this, raise the slot count here; the
+    # state-restore action lists whatever exists, so it needs no change.
     - name: Compress and split
       id: pack
       shell: bash
