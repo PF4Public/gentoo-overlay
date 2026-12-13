@@ -936,6 +936,11 @@ src_prepare() {
 		"${FILESDIR}/chromium-158-gn-fixes.patch"
 		"${FILESDIR}/chromium-157-bindgen-libclang-paths.patch"
 		"${FILESDIR}/cr159-compiler.patch"
+		# UGC's fix-building-without-safebrowsing drops the user_population
+		# definition but leaves upstream's temporary GetExperimentStatus call
+		# in ping_manager.cc (TODO crbug.com/372395685); builds linking that
+		# target then fail with an undefined symbol - drop the call (#552).
+		"${FILESDIR}/chromium-159-drop-get-experiment-status-call.patch"
 	)
 
 	# So many fontconfig magic numbers to cover
