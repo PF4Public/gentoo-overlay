@@ -1,0 +1,101 @@
+diff --git a/ui/gtk/BUILD.gn b/ui/gtk/BUILD.gn
+index ad2a617..568da34 100644
+--- a/ui/gtk/BUILD.gn
++++ b/ui/gtk/BUILD.gn
+@@ -48,18 +48,26 @@ group("gtk_config") {
+   public_configs = [ ":gtk_internal_config" ]
+ }
+ 
++_gtk_stub_sigs = [
++  "gdk_pixbuf.sigs",
++  "gdk.sigs",
++  "gsk.sigs",
++  "gtk.sigs",
++  "gio.sigs",
++]
++if (gtk_version == 3) {
++  # The GTK 3-only icon theme search path signatures (gtk3.sigs) conflict
++  # with the GTK 4 declarations of the same functions, so they are only
++  # stubbed when building against GTK 3 headers.
++  _gtk_stub_sigs += [ "gtk3.sigs" ]
++}
++
+ generate_stubs("gtk_stubs") {
+   visibility = [
+     ":gtk",
+     ":gtk_unittests",
+   ]
+-  sigs = [
+-    "gdk_pixbuf.sigs",
+-    "gdk.sigs",
+-    "gsk.sigs",
+-    "gtk.sigs",
+-    "gio.sigs",
+-  ]
++  sigs = _gtk_stub_sigs
+   extra_header = "gtk.fragment"
+   output_name = "gtk_stubs"
+   public_deps = [
+diff --git a/ui/gtk/gtk.sigs b/ui/gtk/gtk.sigs
+index 73a19ac..db34720 100644
+--- a/ui/gtk/gtk.sigs
++++ b/ui/gtk/gtk.sigs
+@@ -49,8 +49,6 @@ gint gtk_icon_info_get_base_size(GtkIconInfo* icon_info);
+ gint gtk_icon_info_get_base_scale(GtkIconInfo* icon_info);
+ void gtk_icon_info_load_symbolic_for_context_async(GtkIconInfo* icon_info, GtkStyleContext* context, GCancellable* cancellable, GAsyncReadyCallback callback, gpointer user_data);
+ GdkPixbuf* gtk_icon_info_load_symbolic_for_context_finish(GtkIconInfo* icon_info, GAsyncResult* res, gboolean* was_symbolic, GError** error);
+-void gtk_icon_theme_get_search_path(GtkIconTheme* icon_theme, gchar*** path, gint* n_elements);
+-void gtk_icon_theme_set_search_path(GtkIconTheme* icon_theme, const gchar** path, gint n_elements);
+ void gtk_icon_theme_prepend_search_path(GtkIconTheme* icon_theme, const gchar* path);
+ void gtk_snapshot_render_background(GtkSnapshot* snapshot, GtkStyleContext* context, double x, double y, double width, double height);
+ GType gtk_menu_get_type(void);
+diff --git a/ui/gtk/gtk3.sigs b/ui/gtk/gtk3.sigs
+new file mode 100644
+index 0000000..2517cf0
+--- /dev/null
++++ b/ui/gtk/gtk3.sigs
+@@ -0,0 +1,7 @@
++// Signatures that only exist in GTK 3. GTK 4 re-declares
++// gtk_icon_theme_get_search_path() and gtk_icon_theme_set_search_path()
++// with different signatures, so the GTK 3 declarations must not reach a
++// translation unit compiled against the GTK 4 headers. This file is only
++// added to the gtk_stubs sigs when building against GTK 3 (see BUILD.gn).
++void gtk_icon_theme_get_search_path(GtkIconTheme* icon_theme, gchar*** path, gint* n_elements);
++void gtk_icon_theme_set_search_path(GtkIconTheme* icon_theme, const gchar** path, gint n_elements);
+diff --git a/ui/gtk/gtk_compat.cc b/ui/gtk/gtk_compat.cc
+index ef298f5..244eaab 100644
+--- a/ui/gtk/gtk_compat.cc
++++ b/ui/gtk/gtk_compat.cc
+@@ -112,6 +112,10 @@ bool LoadGtk3() {
+   ui_gtk::InitializeGdk_pixbuf(GetLibGdkPixbuf());
+   ui_gtk::InitializeGdk(GetLibGdk3());
+   ui_gtk::InitializeGtk(GetLibGtk3());
++#if !GTK_CHECK_VERSION(4, 0, 0)
++  // Only generated when building against GTK 3 headers (gtk3.sigs).
++  ui_gtk::InitializeGtk3(GetLibGtk3());
++#endif
+   return true;
+ }
+ 
+diff --git a/ui/gtk/gtk_util.cc b/ui/gtk/gtk_util.cc
+index 9812ce7..5a4facf 100644
+--- a/ui/gtk/gtk_util.cc
++++ b/ui/gtk/gtk_util.cc
+@@ -760,6 +760,7 @@ base::ScopedClosureRunner PrependIconThemeSearchPathForTesting(
+   if (GtkCheckVersion(4)) {
+     return base::ScopedClosureRunner();
+   }
++#if !GTK_CHECK_VERSION(4, 0, 0)
+   GtkIconTheme* theme = GetDefaultIconTheme();
+   gchar** search_path = nullptr;
+   gint n_elements = 0;
+@@ -772,6 +773,9 @@ base::ScopedClosureRunner PrependIconThemeSearchPathForTesting(
+         g_strfreev(search_path);
+       },
+       theme, search_path, n_elements));
++#else
++  return base::ScopedClosureRunner();
++#endif
+ }
+ 
+ base::ScopedClosureRunner AddGlobalCssForTesting(const std::string& css) {
