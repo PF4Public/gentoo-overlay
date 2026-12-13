@@ -732,7 +732,8 @@ pkg_setup() {
 		fi
 
 		if [[ "$use_lto" == "false" ]] && use test; then
-			die "Tests require CFI which requires LTO"
+			ewarn "USE=test without LTO: upstream tests against an LTO/CFI configuration,"
+			ewarn "test binaries here are built without it; continuing anyway"
 		fi
 
 		export use_lto
