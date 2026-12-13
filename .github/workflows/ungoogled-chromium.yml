@@ -606,6 +606,10 @@ jobs:
   # verdict stays the default build's. The list is static (it was derived
   # from a static env by the resolve job through a needs output, which
   # expanded to an empty matrix on 2026-12-04 and is no longer needed).
+  # `features` (optional) is the extra FEATURES for the variant's emerge
+  # (merged into make.conf's FEATURES line via its ${FEATURES} reference);
+  # empty for every variant except the test one, which needs FEATURES=test
+  # for portage to run the ebuild's src_test at all.
   ebuild:
     needs: [resolve, build-gate]
     if: >-
@@ -635,6 +639,9 @@ jobs:
           - use: "bundled-toolchain"
             experimental: true
           - use: "cfi thinlto"
+            experimental: true
+          - use: "test"
+            features: "test"
             experimental: true
     steps:
       - name: Checkout
@@ -679,7 +686,7 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          timeout -k 60s 340m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
+          timeout -k 60s 340m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" -e FEATURES="${{ matrix.features }}" gentoo \
             emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
             --autounmask --autounmask-write --autounmask-continue -v1 \
             ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
