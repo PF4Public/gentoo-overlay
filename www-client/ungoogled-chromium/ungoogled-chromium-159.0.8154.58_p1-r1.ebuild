@@ -942,6 +942,11 @@ src_prepare() {
 		# in ping_manager.cc (TODO crbug.com/372395685); builds linking that
 		# target then fail with an undefined symbol - drop the call (#552).
 		"${FILESDIR}/chromium-159-drop-get-experiment-status-call.patch"
+		# CL 7980058 put the GTK 3 signatures of
+		# gtk_icon_theme_{get,set}_search_path() into the shared ui/gtk/gtk.sigs,
+		# conflicting with the GTK 4 headers; move them to a GTK 3-only sigs file
+		# that is only stubbed for GTK 3 builds (#554).
+		"${FILESDIR}/chromium-159-gtk4-search-path-sigs.patch"
 	)
 
 	# So many fontconfig magic numbers to cover
