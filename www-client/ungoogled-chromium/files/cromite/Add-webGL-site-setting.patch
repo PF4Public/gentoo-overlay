@@ -12,11 +12,11 @@ License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
  .../strings/bromite_content_settings/webgl.grdp    | 27 ++++++++++++++++++++
  .../browser/bromite_content_settings/webgl.inc     | 22 ++++++++++++++++
  .../core/common/bromite_content_settings/WEBGL.inc |  1 +
- .../core/execution_context/execution_context.cc    | 16 ++++++++++++
- .../core/execution_context/execution_context.h     |  6 +++++
+ .../core/execution_context/execution_context.cc    | 7 +++++++
+ .../core/execution_context/execution_context.h     |  2 ++
  .../modules/webgl/webgl_rendering_context_base.cc  | 29 ++++++++++------------
  .../modules/webgl/webgl_rendering_context_base.h   |  2 ++
- 7 files changed, 87 insertions(+), 16 deletions(-)
+ 7 files changed, 74 insertions(+), 16 deletions(-)
 
 diff --git a/components/browser_ui/strings/bromite_content_settings/webgl.grdp b/components/browser_ui/strings/bromite_content_settings/webgl.grdp
 new file mode 100644
@@ -100,34 +100,10 @@ diff --git a/third_party/blink/renderer/core/execution_context/execution_context
  ExecutionContext::ExecutionContext(v8::Isolate* isolate,
                                     Agent* agent,
                                     bool is_window)
-@@ -545,6 +552,15 @@ void ExecutionContext::SetReferrerPolicy(
-   SetInitiatorStateToken(new_initiator_state_token);
- }
- 
-+network::mojom::IPAddressSpace ExecutionContext::AddressSpace() const {
-+  return policy_container_->GetIPAddressSpace();
-+}
-+
-+void ExecutionContext::SetAddressSpace(
-+    network::mojom::blink::IPAddressSpace ip_address_space) {
-+  GetPolicyContainer()->SetIPAddressSpace(ip_address_space);
-+}
-+
- void ExecutionContext::SetPolicyContainer(
-     std::unique_ptr<PolicyContainer> container) {
-   policy_container_ = std::move(container);
 diff --git a/third_party/blink/renderer/core/execution_context/execution_context.h b/third_party/blink/renderer/core/execution_context/execution_context.h
 --- a/third_party/blink/renderer/core/execution_context/execution_context.h
 +++ b/third_party/blink/renderer/core/execution_context/execution_context.h
-@@ -36,6 +36,7 @@
- #include "net/storage_access_api/status.h"
- #include "services/metrics/public/cpp/ukm_source_id.h"
- #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink-forward.h"
-+#include "services/network/public/mojom/ip_address_space.mojom-blink-forward.h"
- #include "services/network/public/mojom/referrer_policy.mojom-blink-forward.h"
- #include "third_party/blink/public/common/fingerprinting_protection/noise_token.h"
- #include "third_party/blink/public/common/tokens/tokens.h"
-@@ -113,6 +114,8 @@ enum ReasonForCallingCanExecuteScripts {
+@@ -113,6 +113,8 @@
  
  enum ReferrerPolicySource { kPolicySourceHttpHeader, kPolicySourceMetaTag };
  
@@ -136,16 +112,6 @@ diff --git a/third_party/blink/renderer/core/execution_context/execution_context
  // An environment in which script can execute. This class exposes the common
  // properties of script execution environments on the web (i.e, common between
  // script executing in a window and script executing in a worker), such as:
-@@ -313,6 +316,9 @@ class CORE_EXPORT ExecutionContext : public Supplementable<ExecutionContext>,
-   void SetReferrerPolicy(network::mojom::ReferrerPolicy);
-   network::mojom::ReferrerPolicy GetReferrerPolicy() const;
- 
-+  network::mojom::IPAddressSpace AddressSpace() const;
-+  void SetAddressSpace(network::mojom::blink::IPAddressSpace ip_address_space);
-+
-   PolicyContainer* GetPolicyContainer() { return policy_container_.get(); }
-   const PolicyContainer* GetPolicyContainer() const {
-     return policy_container_.get();
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
