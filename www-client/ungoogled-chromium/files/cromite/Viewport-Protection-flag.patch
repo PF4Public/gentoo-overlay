@@ -30,13 +30,13 @@ Require: Content-settings-infrastructure.patch
  .../core/frame/local_frame_mojo_handler.cc         |   5 +-
  .../renderer/core/frame/screen_metrics_emulator.cc |  18 +++-
  .../renderer/core/frame/screen_metrics_emulator.h  |  14 +++
- .../renderer/core/frame/web_frame_widget_impl.cc   |  11 +++
+ .../renderer/core/frame/web_frame_widget_impl.cc   |  7 ++
  .../renderer/core/frame/web_remote_frame_impl.cc   |   3 +-
  third_party/blink/renderer/core/input/touch.cc     |  17 ++-
  third_party/blink/renderer/core/page/page.cc       | 117 +++++++++++++++++++++
  third_party/blink/renderer/core/page/page.h        |  11 ++
  .../blink/renderer/core/style/computed_style.h     |   6 ++
- 27 files changed, 398 insertions(+), 30 deletions(-)
+ 27 files changed, 394 insertions(+), 30 deletions(-)
 
 diff --git a/components/browser_ui/strings/bromite_content_settings/viewport.grdp b/components/browser_ui/strings/bromite_content_settings/viewport.grdp
 new file mode 100644
@@ -642,7 +642,7 @@ diff --git a/third_party/blink/renderer/core/frame/screen_metrics_emulator.h b/t
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
-@@ -2142,6 +2142,17 @@ void WebFrameWidgetImpl::ApplyVisualPropertiesSizing(
+@@ -2208,6 +2208,13 @@
  
      if (DeviceEmulator() && widget_base_ && !widget_base_->WillBeDestroyed()) {
        DeviceEmulator()->UpdateVisualProperties(visual_properties);
@@ -651,15 +651,12 @@ diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/th
 +      size_ = widget_base_->DIPsToCeiledBlinkSpace(
 +          device_emulator->ViewWindowSize());
 +      View()->ResizeWithBrowserControls(
-+          size_.value(),
-+          widget_base_->DIPsToCeiledBlinkSpace(
-+              widget_base_->VisibleViewportSize()),
-+          visual_properties.compositor_viewport_pixel_rect_real.size(),
-+          visual_properties.browser_controls_scale_factor,
++          size_.value(), widget_base_->VisibleViewportSize(),
 +          visual_properties.browser_controls_params);
        return;
      }
  
+
 diff --git a/third_party/blink/renderer/core/input/touch.cc b/third_party/blink/renderer/core/input/touch.cc
 --- a/third_party/blink/renderer/core/input/touch.cc
 +++ b/third_party/blink/renderer/core/input/touch.cc
