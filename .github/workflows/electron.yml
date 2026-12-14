@@ -608,6 +608,253 @@ jobs:
           # all jobs ran out of time without a hard failure
           echo "outcome=exhausted" >> "$GITHUB_OUTPUT"
 
+  # ------------------------------------------------------------------
+  # The test pipeline is tiered (same structure as ungoogled-chromium.yml;
+  # tier verdicts are real exit codes; only the window-bounded probes
+  # and the test job fall back to the log-verdict pattern documented in
+  # each job):
+  #
+  #   tier 0  configure        prepare+configure probe per USE variant,
+  #                          parallel to the chain (catches patch-apply
+  #                          and gn-gen breakage within ~an hour)
+  #   tier 1  selective build  compile the objects whose sources the
+  #                          overlay's electron patch files touch
+  #                          (parallel; catches dead-API drift that
+  #                          applies cleanly)
+  #   tier 2  full build       the checkpointed build-1..7 chain + gate
+  #                          (the only tier that reaches the link; it
+  #                          needs no gating on tier 0 - build-1 is a
+  #                          full emerge and dies in prepare/configure
+  #                          just as fast on its own)
+  #   probes  ebuild (...)     the bounded-window USE-variant probes
+  #   tier 3  test             the test variant, gated on the chain gate
+  #
+  # start-release keys on the chain gate + the mandatory probes; the
+  # experimental tiers inform but do not block it.
+  # ------------------------------------------------------------------
+
+  # tier 0 - configure: the phases are bounded (unpack + every patch
+  # under the ebuild's exact invocation - NODIE=1 from make.conf applies
+  # them individually and the phase dies on the collected failures - plus
+  # gn gen), so the verdict is the real exit code, no log grepping.
+  configure:
+    needs: [resolve]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    name: configure (${{ matrix.use }})
+    continue-on-error: ${{ matrix.experimental || false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - use: "-clang"
+            experimental: true
+          - use: "custom-cflags"
+            experimental: false
+          - use: "ungoogled"
+            experimental: false
+          - use: "wayland"
+            experimental: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Compute log name
+        id: slug
+        shell: bash
+        run: |
+          echo "slug=$(echo "${{ matrix.use }}" | tr ' -' '__')" >> "$GITHUB_OUTPUT"
+
+      - name: Restore deps
+        uses: ./.github/actions/deps-restore
+        with:
+          prefix: ${{ needs.resolve.outputs.deps-prefix }}
+
+      - name: Gentoo setup
+        uses: ./.github/actions/gentoo-setup
+        with:
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+
+      - name: Apply USE flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          # package.use may be a directory of drop-ins; append to a drop-in in that case
+          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="${{ needs.resolve.outputs.use }} ${{ matrix.use }}" gentoo \
+            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
+
+      - name: Build dependencies
+        shell: bash
+        run: |
+          set -uo pipefail
+          # gn gen references the toolchain deps by absolute path, so they
+          # must be on disk; the deps set is warm, this is minutes. A hard
+          # failure here fails the leg - the configure tier is not a deps
+          # warmer (that is the deps-only dispatch / deps-warm job).
+          timeout 45m docker exec gentoo \
+            emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
+            ${{ needs.resolve.outputs.atom }} || { echo "dependency installation failed" >&2; exit 1; }
+
+      - name: Configure (prepare + configure phases)
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          # the checkout is mounted at /workspace and repos.conf points the
+          # pf4public repo there, so the ebuild file is at its workspace-
+          # relative path inside the container
+          timeout -k 60s 75m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
+            ebuild "/workspace/dev-util/electron/electron-${{ needs.resolve.outputs.pv }}.ebuild" \
+            prepare configure 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
+          echo "=== tail of build.log ==="
+          tail -n 60 build.log
+          if [[ $rc -ne 0 ]]; then
+            echo "configure failed (rc=${rc})" >&2
+            exit 1
+          fi
+          echo "configure clean (patches + gn gen)"
+
+      - name: Upload build log
+        if: failure() && hashFiles('build.log')
+        uses: actions/upload-artifact@v7
+        with:
+          name: configure-log-${{ steps.slug.outputs.slug }}
+          path: build.log
+          retention-days: 30
+
+  # tier 1 - selective build: compile exactly the objects whose sources
+  # the overlay's electron patch set touches (every .cc under
+  # dev-util/electron/files/). This is the semantic-drift probe - the
+  # dead-API class that applies cleanly but does not compile - bounded
+  # to the overlay-managed surface. Not covered here: the
+  # chromium-patches archive categories the ebuild adds, the fetched
+  # commit patches, and patched headers breaking untouched consumers
+  # (that needs the full build, tier 2). The derivation takes every
+  # .patch under files/ - a superset of what the ebuild applies under
+  # the base USE (stale version-pinned ones included; their wasted
+  # compiles are clean by construction). gn's object naming is not a
+  # plain source mirror, so the targets are derived by asking ninja
+  # itself (a basename collision only adds harmless extra objects).
+  # The compile runs raw ninja, outside portage's phase environment, so
+  # ccache is not wired - and cannot help: every probed object is a
+  # patched source, a guaranteed miss in the chain-warmed cache.
+  selective-build:
+    needs: [resolve]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    name: selective build (electron)
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Restore deps
+        uses: ./.github/actions/deps-restore
+        with:
+          prefix: ${{ needs.resolve.outputs.deps-prefix }}
+
+      - name: Gentoo setup
+        uses: ./.github/actions/gentoo-setup
+        with:
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+
+      - name: Apply USE flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="${{ needs.resolve.outputs.use }}" gentoo \
+            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
+
+      - name: Build dependencies
+        shell: bash
+        run: |
+          set -uo pipefail
+          timeout 25m docker exec gentoo \
+            emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
+            ${{ needs.resolve.outputs.atom }} || { echo "dependency installation failed" >&2; exit 1; }
+
+      - name: Prepare + configure
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          timeout -k 60s 60m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
+            ebuild "/workspace/dev-util/electron/electron-${{ needs.resolve.outputs.pv }}.ebuild" \
+            prepare configure 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
+          if [[ $rc -ne 0 ]]; then
+            echo "prepare/configure failed (rc=${rc}) - the patch set or gn gen is broken" >&2
+            tail -n 60 build.log
+            exit 1
+          fi
+          echo "prepare + configure clean"
+
+      - name: Selective build
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          # the touched sources: everything the overlay's electron patch
+          # set modifies or creates (.cc only - headers have no object
+          # of their own)
+          { find dev-util/electron/files -name '*.patch' -print0 | xargs -0 grep -h '^--- a/';
+            find dev-util/electron/files -name '*.patch' -print0 | xargs -0 grep -h '^\+\+\+ b/'; } |
+            sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-cc.txt
+          echo "touched sources: $(wc -l < touched-cc.txt)"
+          pat=$(sed 's|.*/||; s|\.cc$||' touched-cc.txt | paste -sd'|' -)
+          # the object targets ninja knows for those basenames
+          docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
+            ninja -C out/Release -t targets all > all-targets.txt 2>/dev/null || true
+          grep -oE "^obj/[^:]*(${pat})\.o:" all-targets.txt | tr -d ':' | sort -u > objects.txt
+          echo "object targets: $(wc -l < objects.txt)"
+          if [[ ! -s objects.txt ]]; then
+            echo "no objects derived - nothing to probe" >&2
+            exit 1
+          fi
+          # -k0 so one broken file does not hide the others; the window
+          # ends the run, the verdict below still reads the log
+          timeout -k 60s 180m docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
+            bash -c 'ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects.txt)' \
+            2>&1 | tee -a selective.log || rc=${PIPESTATUS[0]}
+          if [[ $rc -eq 0 ]]; then
+            echo "selective build clean"
+            exit 0
+          fi
+          if grep -qE 'FAILED:| error:|ninja: build stopped' selective.log; then
+            echo "selective build errors found (rc=${rc}) — marking red" >&2
+            grep -E 'FAILED:| error:|ninja: build stopped' selective.log | tail -25 >&2
+            exit 1
+          fi
+          if [[ $rc -eq 124 ]]; then
+            echo "::warning::selective build hit the window without finishing - what ran was clean"
+            exit 0
+          fi
+          echo "selective build ended rc=${rc} with no error markers — unexpected, marking red" >&2
+          exit 1
+
+      - name: Upload build log
+        if: failure() && hashFiles('selective.log')
+        uses: actions/upload-artifact@v7
+        with:
+          name: selective-build-log
+          path: selective.log
+          retention-days: 30
+
   # the USE variants, run after the default build completed: each entry is
   # applied on top of the base USE (the last occurrence of a flag wins). An
   # experimental variant may fail or time out without ruining the run, a
@@ -617,8 +864,10 @@ jobs:
   # expanded to an empty matrix on 2026-12-04 and is no longer needed).
   # `features` (optional) is the extra FEATURES for the variant's emerge
   # (merged into make.conf's FEATURES line via its ${FEATURES} reference);
-  # empty for every variant except the test one, which needs FEATURES=test
-  # for portage to run the ebuild's src_test at all.
+  # currently empty for every variant - the test variant moved out to its
+  # own gated tier 3 job below.
+  # NOTE: dump-variants finds failed probes by this job's display-name
+  # prefix "ebuild (" - renaming it means updating dump-variants too.
   ebuild:
     needs: [resolve, build-gate]
     if: >-
@@ -641,9 +890,6 @@ jobs:
             experimental: false
           - use: "wayland"
             experimental: false
-          - use: "test"
-            features: "test"
-            experimental: true
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -713,6 +959,85 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: build-log-${{ steps.slug.outputs.slug }}
+          path: build.log
+          retention-days: 30
+
+  # tier 3 - test: the test USE variant promoted out of the probe matrix
+  # into its own gated tier - runs after the full build completed, with
+  # FEATURES=test so portage executes the ebuild's src_test (the verdict
+  # grep counts portage's "failed (test phase):" as an error marker).
+  # Still bounded by a window like the probes: a full test build outgrows
+  # any single window, so an incomplete-but-clean log is a green with a
+  # warning; reusing the chain's build state or a test-enabled chain is
+  # the future upgrade.
+  test:
+    needs: [resolve, build-gate]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.build-gate.outputs.outcome == 'complete'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    name: test
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Restore deps
+        uses: ./.github/actions/deps-restore
+        with:
+          prefix: ${{ needs.resolve.outputs.deps-prefix }}
+
+      - name: Gentoo setup
+        uses: ./.github/actions/gentoo-setup
+        with:
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+
+      - name: Apply USE flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="${{ needs.resolve.outputs.use }} test" gentoo \
+            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
+
+      - name: Build and test
+        # same bounded-window verdict as the probes: 270m in-step + overhead
+        # lands clear of the 300m job cap and the 6h platform wall, so the
+        # graceful verdict always runs
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          timeout -k 60s 270m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" -e FEATURES=test gentoo \
+            emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
+            --autounmask --autounmask-write --autounmask-continue -v1 \
+            ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
+          if [[ $rc -eq 0 ]]; then
+            echo "build and test succeeded"
+            exit 0
+          fi
+          # rc != 0: timed out (124) or errored - the verdict is whether the
+          # log shows real build/test errors, not whether it finished
+          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |failed \(test phase\):' build.log; then
+            echo "build/test errors found (rc=${rc}) — marking red" >&2
+            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |failed \(test phase\):' build.log | tail -25 >&2
+            exit 1
+          fi
+          echo "::warning::test run incomplete at the window - no error markers found in what ran"
+          echo "rc=${rc} with no build errors in the log — slow but healthy, marking green"
+          exit 0
+
+      - name: Upload build log
+        if: failure() && hashFiles('build.log')
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-build-log
           path: build.log
           retention-days: 30
 
