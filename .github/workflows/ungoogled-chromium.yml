@@ -696,10 +696,12 @@ jobs:
             exit 0
           fi
           # rc != 0: timed out (124) or errored — the verdict is whether the log
-          # shows real build errors, not whether it finished within the window
-          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors' build.log; then
+          # shows real build errors (a failed test phase counts as one, since
+          # portage's "failed (test phase):" line is otherwise not a build marker),
+          # not whether it finished within the window
+          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors|failed \(test phase\):' build.log; then
             echo "build errors found (rc=${rc}) — marking red" >&2
-            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors' build.log | tail -25 >&2
+            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors|failed \(test phase\):' build.log | tail -25 >&2
             exit 1
           fi
           echo "rc=${rc} with no build errors in the log — slow but healthy, marking green"
