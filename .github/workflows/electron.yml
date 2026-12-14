@@ -245,7 +245,11 @@ jobs:
           prefix: ${{ needs.resolve.outputs.deps-prefix }}
 
   build-1:
-    needs: resolve
+    # tier gate: the chain starts only when tier 0 (configure) and
+    # tier 1 (selective-build) both succeeded - a failed or skipped
+    # tier skips this job by default propagation, build-gate then
+    # reports outcome=not-run and everything downstream stays gated.
+    needs: [resolve, configure, selective-build]
     if: >-
       github.repository == 'PF4Public/gentoo-overlay' &&
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
@@ -282,10 +286,14 @@ jobs:
     # fast no-op. A skipped job in build-gate's needs makes the platform skip
     # the ebuild matrix job unexpanded despite a satisfied if (bisected
     # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
+    # additionally skipped when the previous window never ran
+    # (skipped - e.g. the tier gate in front of build-1 failed), so
+    # a gated-out chain stays gated instead of no-op'ing through.
     if: >-
       always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.build-1.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
@@ -326,10 +334,14 @@ jobs:
     # fast no-op. A skipped job in build-gate's needs makes the platform skip
     # the ebuild matrix job unexpanded despite a satisfied if (bisected
     # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
+    # additionally skipped when the previous window never ran
+    # (skipped - e.g. the tier gate in front of build-1 failed), so
+    # a gated-out chain stays gated instead of no-op'ing through.
     if: >-
       always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.build-2.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
@@ -370,10 +382,14 @@ jobs:
     # fast no-op. A skipped job in build-gate's needs makes the platform skip
     # the ebuild matrix job unexpanded despite a satisfied if (bisected
     # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
+    # additionally skipped when the previous window never ran
+    # (skipped - e.g. the tier gate in front of build-1 failed), so
+    # a gated-out chain stays gated instead of no-op'ing through.
     if: >-
       always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.build-3.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
@@ -414,10 +430,14 @@ jobs:
     # fast no-op. A skipped job in build-gate's needs makes the platform skip
     # the ebuild matrix job unexpanded despite a satisfied if (bisected
     # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
+    # additionally skipped when the previous window never ran
+    # (skipped - e.g. the tier gate in front of build-1 failed), so
+    # a gated-out chain stays gated instead of no-op'ing through.
     if: >-
       always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.build-4.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
@@ -458,10 +478,14 @@ jobs:
     # fast no-op. A skipped job in build-gate's needs makes the platform skip
     # the ebuild matrix job unexpanded despite a satisfied if (bisected
     # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
+    # additionally skipped when the previous window never ran
+    # (skipped - e.g. the tier gate in front of build-1 failed), so
+    # a gated-out chain stays gated instead of no-op'ing through.
     if: >-
       always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.build-5.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
@@ -502,10 +526,14 @@ jobs:
     # fast no-op. A skipped job in build-gate's needs makes the platform skip
     # the ebuild matrix job unexpanded despite a satisfied if (bisected
     # 2026-12 with the zzz-t2..t6b probe branches, run 47516072109).
+    # additionally skipped when the previous window never ran
+    # (skipped - e.g. the tier gate in front of build-1 failed), so
+    # a gated-out chain stays gated instead of no-op'ing through.
     if: >-
       always() &&
       github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.build-6.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
@@ -609,28 +637,27 @@ jobs:
           echo "outcome=exhausted" >> "$GITHUB_OUTPUT"
 
   # ------------------------------------------------------------------
-  # The test pipeline is tiered (same structure as ungoogled-chromium.yml;
-  # tier verdicts are real exit codes; only the window-bounded probes
-  # and the test job fall back to the log-verdict pattern documented in
-  # each job):
+  # The test pipeline is tiered and gated (same structure as
+  # ungoogled-chromium.yml; tier verdicts are real exit codes; only the
+  # window-bounded probes and the test job fall back to the log-verdict
+  # pattern documented in each job):
   #
-  #   tier 0  configure        prepare+configure probe per USE variant,
-  #                          parallel to the chain (catches patch-apply
-  #                          and gn-gen breakage within ~an hour)
+  #   tier 0  configure        prepare+configure probe per USE variant
+  #                          (catches patch-apply and gn-gen breakage
+  #                          within ~an hour)
   #   tier 1  selective build  compile the objects whose sources the
-  #                          overlay's electron patch files touch
-  #                          (parallel; catches dead-API drift that
-  #                          applies cleanly)
+  #                          overlay's electron patch files touch (catches
+  #                          dead-API drift that applies cleanly) - tiers
+  #                          0 and 1 run in parallel with each other; the
+  #                          chain starts only when both succeeded
   #   tier 2  full build       the checkpointed build-1..7 chain + gate
-  #                          (the only tier that reaches the link; it
-  #                          needs no gating on tier 0 - build-1 is a
-  #                          full emerge and dies in prepare/configure
-  #                          just as fast on its own)
-  #   probes  ebuild (...)     the bounded-window USE-variant probes
+  #                          (the only tier that reaches the link), gated
+  #                          on tier 0 + tier 1 success
+  #   probes  ebuild (...)     the bounded-window USE-variant probes,
+  #                          gated on the chain gate
   #   tier 3  test             the test variant, gated on the chain gate
   #
-  # start-release keys on the chain gate + the mandatory probes; the
-  # experimental tiers inform but do not block it.
+  # start-release keys on the chain gate + the probes (the USE matrix).
   # ------------------------------------------------------------------
 
   # tier 0 - configure: the phases are bounded (unpack + every patch
@@ -1271,6 +1298,8 @@ jobs:
   # tested version (tag at the tested commit, dispatch the release
   # workflow); an existing tag means the version is already out
   start-release:
+    # the chain gate + the probes (the USE matrix) are enough for the
+    # release; the test job informs but does not gate it.
     needs: [resolve, build-gate, ebuild]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
