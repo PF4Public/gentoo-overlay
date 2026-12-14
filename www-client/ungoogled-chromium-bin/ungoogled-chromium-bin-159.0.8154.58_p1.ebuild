@@ -24,7 +24,7 @@ SLOT="0"
 KEYWORDS="~amd64"
 IUSE="convert-dict widevine"
 
-RESTRICT="mirror"
+RESTRICT="mirror strip"
 REQUIRED_USE="
 	x86? ( !widevine )"
 
