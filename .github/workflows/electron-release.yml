@@ -16,6 +16,16 @@ on:
         description: electron version to build (blank means the newest ebuild); deps-only runs warm the deps set for it
         type: string
         default: ""
+      debug:
+        description: >-
+          Build a symbolized debug variant (USE=debug -thinlto
+          -optimize-thinlto -pgo + FEATURES=nostrip) and release it like a
+          normal one: the debug binary IS the release's single x86-64.tar.bz2
+          (electron-bin installs it with no flags), the release is created for
+          electron/<version> and electron-bin bumped. Push (tag) always builds
+          the release binary.
+        type: boolean
+        default: false
 
 env:
   # ------------------------------------------------------------------
@@ -59,6 +69,14 @@ jobs:
       pv: ${{ steps.env.outputs.pv }}
       atom: ${{ steps.env.outputs.atom }}
       use: ${{ steps.env.outputs.use }}
+      debug: ${{ steps.env.outputs.debug }}
+      # pre-check: skip the run when this variant's binary is already published;
+      # bin is the release tarball name for this variant; two_binary marks that
+      # the release already carries the other variant (the -bin ebuild then
+      # exposes both via the debug USE flag)
+      skip: ${{ steps.precheck.outputs.skip }}
+      bin: ${{ steps.precheck.outputs.bin }}
+      two_binary: ${{ steps.precheck.outputs.two_binary }}
       src-dir: ${{ steps.env.outputs.src-dir }}
       portage-dir: ${{ steps.env.outputs.portage-dir }}
       # deps artifacts (distfiles, binpkgs, ccache, ...) are chunked
@@ -76,8 +94,10 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ github.event.inputs.version }}
+          DEBUG: ${{ github.event.inputs.debug }}
         run: |
           set -euo pipefail
+          is_debug="${DEBUG}"
 
           pv="${TAG#*/}"
           ebuild="dev-util/electron/electron-${pv}.ebuild"
@@ -139,6 +159,11 @@ jobs:
           for flag in ${BUILD_USE}; do
             base=${flag#+}
             base=${base#-}
+            # a debug build drops the LTO/PGO optimizers: they defeat a clean
+            # symbolized binary (no REQUIRED_USE conflict; purely debuggability)
+            if [[ "$is_debug" == "true" ]]; then
+              case "$base" in thinlto|optimize-thinlto|pgo) continue ;; esac
+            fi
             if grep -qx "$base" <<< "$defined"; then
               use+="${flag} "
             else
@@ -161,14 +186,57 @@ jobs:
             fi
           done
           use="${use% }${slot_flags}"
+          # debug build: enable debug and turn off the LTO/PGO optimizers +
+          # official, each only when the ebuild defines it (electron has no
+          # official flag, so -official is skipped for it)
+          if [[ "$is_debug" == "true" ]]; then
+            use+=" debug"
+            for f in official thinlto optimize-thinlto pgo; do
+              grep -qx "$f" <<< "$defined" && use+=" -$f"
+            done
+          fi
 
           echo "pv=${pv}" >> "$GITHUB_OUTPUT"
           echo "deps-prefix=electron-${pv%%.*}" >> "$GITHUB_OUTPUT"
           echo "atom==dev-util/electron-${pv}" >> "$GITHUB_OUTPUT"
           echo "use=${use}" >> "$GITHUB_OUTPUT"
+          echo "debug=${is_debug}" >> "$GITHUB_OUTPUT"
           echo "src-dir=${src_dir}" >> "$GITHUB_OUTPUT"
           echo "portage-dir=/var/tmp/portage/dev-util/electron-${pv}" >> "$GITHUB_OUTPUT"
-          echo "build with USE: ${use}"
+          echo "build with USE: ${use} (debug=${is_debug})"
+
+      - name: Check existing release
+        id: precheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PV: ${{ steps.env.outputs.pv }}
+          IS_DEBUG: ${{ steps.env.outputs.debug }}
+        run: |
+          set -euo pipefail
+          # the release tarball name for this variant; a debug build is a
+          # separate -debug asset so one release can carry both variants
+          bin="x86-64.tar.bz2"
+          if [[ "$IS_DEBUG" == "true" ]]; then bin="x86-64-debug.tar.bz2"; fi
+          other="x86-64-debug.tar.bz2"
+          if [[ "$bin" == "x86-64-debug.tar.bz2" ]]; then other="x86-64.tar.bz2"; fi
+          release="electron/${PV}"
+          skip=false
+          two_binary=false
+          # the release for this version (created by the publish step); a
+          # missing release, or one without assets yet, means there is nothing
+          # to skip and nothing already uploaded
+          assets=$(gh release view "$release" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if [[ -n "$assets" ]]; then
+            # this variant's binary is already published: do not even build
+            if grep -qx "$bin" <<< "$assets"; then skip=true; fi
+            # the other variant is present: this run adds a second binary, so
+            # the -bin ebuild gets the debug USE flag to tell them apart
+            if grep -qx "$other" <<< "$assets"; then two_binary=true; fi
+          fi
+          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
+          echo "bin=${bin}" >> "$GITHUB_OUTPUT"
+          echo "two_binary=${two_binary}" >> "$GITHUB_OUTPUT"
+          echo "precheck: release=${release} bin=${bin} skip=${skip} two_binary=${two_binary}"
 
   # dedicated toolchain warm-up (dispatch with deps-only): the official
   # binhost carries no llvm-23, so the toolchain can only come from the
@@ -249,7 +317,8 @@ jobs:
     needs: resolve
     if: >-
       github.repository == 'PF4Public/gentoo-overlay' &&
-      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true')
+      !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
+      needs.resolve.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 355
     outputs:
@@ -275,6 +344,7 @@ jobs:
           deps-prefix: ${{ needs.resolve.outputs.deps-prefix }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
           job: 1
 
   build-2:
@@ -308,6 +378,7 @@ jobs:
           deps-prefix: ${{ needs.resolve.outputs.deps-prefix }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
           job: 2
 
   build-3:
@@ -341,6 +412,7 @@ jobs:
           deps-prefix: ${{ needs.resolve.outputs.deps-prefix }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
           job: 3
 
   build-4:
@@ -374,6 +446,7 @@ jobs:
           deps-prefix: ${{ needs.resolve.outputs.deps-prefix }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
           job: 4
 
   build-5:
@@ -407,6 +480,7 @@ jobs:
           deps-prefix: ${{ needs.resolve.outputs.deps-prefix }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
           job: 5
 
   build-6:
@@ -440,6 +514,7 @@ jobs:
           deps-prefix: ${{ needs.resolve.outputs.deps-prefix }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
           job: 6
 
   build-7:
@@ -473,6 +548,7 @@ jobs:
           deps-prefix: ${{ needs.resolve.outputs.deps-prefix }}
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
           job: 7
 
   # USE-variant builds, moved here from the deleted electron test workflow:
@@ -487,7 +563,8 @@ jobs:
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
-      github.ref != 'refs/heads/master'
+      needs.resolve.outputs.skip != 'true' &&
+      (github.ref != 'refs/heads/master' || needs.resolve.outputs.debug == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -554,15 +631,31 @@ jobs:
           name: release
           path: release/
 
-      - name: Create release
+      - name: Create or upload release
         if: steps.check.outputs.outcome == 'complete'
         env:
           GH_TOKEN: ${{ github.token }}
+          PV: ${{ needs.resolve.outputs.pv }}
+          BIN: ${{ needs.resolve.outputs.bin }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            --title "${{ needs.resolve.outputs.pv }}" \
-            --notes "electron ${{ needs.resolve.outputs.pv }}, built by the ${GITHUB_SHA:0:7} release workflow" \
-            release/x86-64.tar.bz2
+          set -euo pipefail
+          release="electron/${PV}"
+          if gh release view "$release" >/dev/null 2>&1; then
+            # the release exists: add this variant's binary unless a
+            # concurrent run published it while this one built
+            if gh release view "$release" --json assets --jq '.assets[].name' | grep -qx "$BIN"; then
+              echo "${BIN} already present in ${release}, nothing to upload"
+            else
+              echo "uploading ${BIN} to ${release}"
+              gh release upload "$release" "release/${BIN}"
+            fi
+          else
+            echo "creating ${release} with ${BIN}"
+            gh release create "$release" \
+              --title "$PV" \
+              --notes "electron ${PV}, built by the ${GITHUB_SHA:0:7} release workflow" \
+              "release/${BIN}"
+          fi
 
       # the bump is committed on top of a fresh origin/master, not the
       # (stale) tag tree the run checked out: concurrent release runs bump
@@ -573,6 +666,8 @@ jobs:
         if: steps.check.outputs.outcome == 'complete'
         env:
           GH_TOKEN: ${{ github.token }}
+          BIN: ${{ needs.resolve.outputs.bin }}
+          TWO_BINARY: ${{ needs.resolve.outputs.two_binary }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -594,15 +689,18 @@ jobs:
           sed -E -i "s|^[[:space:]]*DL_URL=.*|DL_URL=\"https://github.com/PF4Public/gentoo-overlay/releases/download/electron/\${PV}\"|" "$target"
           # the template may carry a stable keyword; a new version starts testing
           sed -E -i 's/^([[:space:]]*)KEYWORDS=.*/\1KEYWORDS="~amd64"/' "$target"
+          # point SRC_URI at this run's binary, wiring the debug USE flag when
+          # the release carries both variants (see the script for the cases)
+          bash .github/scripts/rewrite-bin-ebuild.sh "$target" "$BIN" "$TWO_BINARY"
 
           # manifest entries (manifest2 format; no EBUILD entry is needed)
           manifest="${dir}/Manifest"
           [[ -f "$manifest" ]] || : > "$manifest"
-          dname="${pn}-${pv}-x86-64.tar.bz2"
+          dname="${pn}-${pv}-${BIN}"
           if ! grep -q "^DIST ${dname//./\\.} " "$manifest"; then
-            b2=$(b2sum release/x86-64.tar.bz2 | awk '{print $1}')
-            s5=$(sha512sum release/x86-64.tar.bz2 | awk '{print $1}')
-            sz=$(stat -c%s release/x86-64.tar.bz2)
+            b2=$(b2sum "release/${BIN}" | awk '{print $1}')
+            s5=$(sha512sum "release/${BIN}" | awk '{print $1}')
+            sz=$(stat -c%s "release/${BIN}")
             echo "DIST ${dname} ${sz} BLAKE2B ${b2} SHA512 ${s5}" >> "$manifest"
           fi
 
@@ -622,4 +720,3 @@ jobs:
           # -bin package's CI run is started explicitly, at the bump commit
           gh workflow run "${pn}.yml" \
             --ref master -f ebuild="${dir}/${pn}-${pv}.ebuild"
-

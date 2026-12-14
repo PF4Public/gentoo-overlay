@@ -43,6 +43,13 @@ inputs:
   extra-gn:
     description: extra gn gen --args options passed to the ebuild via EXTRA_GN
     required: false
+  debug:
+    description: >-
+      Build a symbolized debug variant: appends FEATURES=nostrip so the merged
+      binary keeps its debug symbols (the resulting -bin tarball must stay
+      gdb-able). The caller also passes USE=debug through the use input.
+    required: false
+    default: "false"
 
 outputs:
   status:
@@ -94,6 +101,19 @@ runs:
         accept-keywords: ${{ inputs.accept-keywords }}
         build-args: ${{ inputs.build-args }}
 
+    - name: Enable debug symbol preservation
+      if: ${{ inputs.debug == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        # USE=debug only sets the GN symbol_level/dcheck args; portage would
+        # still strip the merged binary, shipping a gdb- useless -bin tarball.
+        # nostrip keeps the symbols in the binary (splitdebug is disabled by
+        # nostrip, and its separate /usr/lib/debug files are not installed by
+        # the -bin src_install, so they cannot substitute). A later make.conf
+        # line extends FEATURES.
+        printf '%s\n' 'FEATURES="${FEATURES} nostrip"' | docker exec -i gentoo bash -c 'cat >> /etc/portage/make.conf'
+
     - name: Apply USE flags
       shell: bash
       run: |
@@ -112,6 +132,13 @@ runs:
         echo "restore=state-${GITHUB_RUN_ID}-$((n - 1))" >> "$GITHUB_OUTPUT"
         echo "save=state-${GITHUB_RUN_ID}-$n" >> "$GITHUB_OUTPUT"
         echo "log=build-log-$n" >> "$GITHUB_OUTPUT"
+        # the release tarball name carries the variant: a debug build is
+        # packaged under a -debug name so one release can hold both the
+        # release and the debug binary (the -bin ebuild selects via USE=debug)
+        dbg="${{ inputs.debug }}"
+        bin="x86-64.tar.bz2"
+        if [[ "$dbg" == "true" ]]; then bin="x86-64-debug.tar.bz2"; fi
+        echo "bin=${bin}" >> "$GITHUB_OUTPUT"
 
     - name: Build dependencies
       id: deps
@@ -271,15 +298,15 @@ runs:
         # header line that breaks tar -T
         docker exec -e ATOM="${{ inputs.atom }}" -w / gentoo \
           bash -c 'set -euo pipefail
-            qlist -e "${ATOM}" | sed "s|^/||" | tar -cjf /workspace/release/x86-64.tar.bz2 -T -'
-        docker exec gentoo du -sh /workspace/release/x86-64.tar.bz2
+            qlist -e "${ATOM}" | sed "s|^/||" | tar -cjf /workspace/release/${{ steps.names.outputs.bin }} -T -'
+        docker exec gentoo du -sh /workspace/release/${{ steps.names.outputs.bin }}
 
     - name: Upload release artifact
       if: steps.build.outputs.status == 'complete'
       uses: actions/upload-artifact@v7
       with:
         name: release
-        path: release/x86-64.tar.bz2
+        path: release/${{ steps.names.outputs.bin }}
         retention-days: 30
 
     # failure/timeout: save the progress for the next job in the chain;
