@@ -622,7 +622,7 @@ jobs:
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
       needs.build-gate.outputs.outcome == 'complete'
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 300
     name: ebuild (${{ matrix.use }})
     continue-on-error: ${{ matrix.experimental || false }}
     strategy:
@@ -671,16 +671,17 @@ jobs:
             bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
 
       - name: Build
-        # graceful in-step timeout just under the 6h GitHub-hosted wall, then
-        # the log decides the verdict: a clean log means the variant builds
-        # fine and merely needs more time (green); any build-error marker means
-        # it is broken (red). continue-on-error on the experimental variants is
-        # unchanged, so this only informs which USE combos are broken vs slow.
+        # 270m in-step build timeout + ~15m pre-build + ~1m inspect lands ~286m
+        # into the job, clear of the 300m (5h) job timeout and the 6h platform
+        # wall, so the graceful verdict always runs (at 340m the overhead raced
+        # the old 355m job timeout and cancelled some variants before it). The
+        # log then decides: clean => slow but healthy (green); any build-error
+        # marker => broken (red). continue-on-error on experimental variants.
         shell: bash
         run: |
           set -uo pipefail
           rc=0
-          timeout -k 60s 340m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
+          timeout -k 60s 270m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
             emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
             --autounmask --autounmask-write --autounmask-continue -v1 \
             ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
