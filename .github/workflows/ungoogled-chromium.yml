@@ -737,6 +737,10 @@ jobs:
   # untouched consumer needs the full build (tier 2). gn's object naming
   # is not a plain source mirror, so the targets are derived by asking
   # ninja itself (a basename collision only adds harmless extra objects).
+  # The compile runs raw ninja, outside portage's phase environment, so
+  # ccache is not wired - and cannot help: every probed object is a
+  # cromite-patched source, a guaranteed miss in the chain-warmed cache.
+  # The set is ~150 heavy TUs, hence the wide step window.
   selective-build:
     needs: [resolve]
     if: >-
@@ -776,7 +780,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          timeout 45m docker exec gentoo \
+          timeout 25m docker exec gentoo \
             emerge --getbinpkg --buildpkg --onlydeps --autounmask --autounmask-write --autounmask-continue -v1 \
             ${{ needs.resolve.outputs.atom }} || { echo "dependency installation failed" >&2; exit 1; }
 
@@ -818,7 +822,7 @@ jobs:
           fi
           # -k0 so one broken file does not hide the others; the window
           # ends the run, the verdict below still reads the log
-          timeout -k 60s 200m docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
+          timeout -k 60s 235m docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
             bash -c 'ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects.txt)' \
             2>&1 | tee -a selective.log || rc=${PIPESTATUS[0]}
           if [[ $rc -eq 0 ]]; then
