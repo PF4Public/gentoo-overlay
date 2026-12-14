@@ -636,10 +636,11 @@ jobs:
   #                          (catches patch-apply and gn-gen breakage
   #                          within ~an hour)
   #   tier 1  selective build  compile the objects whose sources the
-  #                          cromite patch set touches (catches dead-API
-  #                          drift that applies cleanly) - tiers 0 and 1
-  #                          run in parallel with each other; the chain
-  #                          starts only when both succeeded
+  #                          overlay's patch files + commit patches
+  #                          touch (catches dead-API drift that applies
+  #                          cleanly) - tiers 0 and 1 run in parallel
+  #                          with each other; the chain starts only
+  #                          when both succeeded
   #   tier 2  full build       the checkpointed build-1..7 chain + gate
   #                          (the only tier that reaches the link), gated
   #                          on tier 0 + tier 1 success
@@ -756,19 +757,26 @@ jobs:
           retention-days: 30
 
   # tier 1 - selective build: compile exactly the objects whose sources
-  # the cromite patch set touches (every .cc in files/cromite/*.patch,
-  # plus the files those patches create). This is the semantic-drift
-  # probe - the dead-API class (#553, the viewport-protection hunk) that
-  # applies cleanly but does not compile - bounded to the variant's
-  # surface instead of a multi-hour full build. Limitation by design:
+  # the overlay's patch files and the CHROMIUM_COMMITS commit patches
+  # touch (every .cc under files/ - base chromium-NNN patches,
+  # chromium-patches/common/, the localized cromite set for the
+  # USE=cromite variant - plus the files those patches create). This is
+  # the semantic-drift probe - the dead-API class (#553, the
+  # viewport-protection hunk) that applies cleanly but does not compile
+  # - bounded to the overlay-managed surface instead of a multi-hour
+  # full build. Deliberately out of scope: the UGC tarball's own patch
+  # set (109 patches, ~482 .cc files) - too large for a fast gating
+  # tier; tier 0 catches its apply-drift, the chain its semantic and
+  # link drift, the no-LTO debug canary the masked link class.
+  # Limitation by design:
   # only .cc sources map to objects; a patched HEADER breaking an
   # untouched consumer needs the full build (tier 2). gn's object naming
   # is not a plain source mirror, so the targets are derived by asking
   # ninja itself (a basename collision only adds harmless extra objects).
   # The compile runs raw ninja, outside portage's phase environment, so
   # ccache is not wired - and cannot help: every probed object is a
-  # cromite-patched source, a guaranteed miss in the chain-warmed cache.
-  # The set is ~150 heavy TUs, hence the wide step window.
+  # patched source, a guaranteed miss in the chain-warmed cache. The set
+  # is ~195 heavy TUs, hence the wide step window.
   selective-build:
     needs: [resolve]
     if: >-
@@ -832,11 +840,41 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          # the touched sources: everything the cromite patch set modifies
-          # or creates (.cc only - headers have no object of their own)
-          { grep -h '^--- a/' files/cromite/*.patch
-            grep -h '^\+\+\+ b/' files/cromite/*.patch; } |
-            sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-cc.txt
+          # the touched sources: everything the patch sets applied by this
+          # build modify or create (.cc only - headers have no object of
+          # their own). Two layers:
+          #  1. the overlay-owned patches (runner side): everything under
+          #     the package's files/ tree - re-derived on every base bump,
+          #     the drift-prone surface this tier exists for;
+          #  2. the CHROMIUM_COMMITS commit patches (container side, from
+          #     DISTDIR): shas parsed from the ebuild under test.
+          # The UGC tarball's own patch set stays out of scope - 109
+          # patches / ~482 .cc files is chain territory, not a fast tier
+          # (tier 0 catches its apply-drift, the chain its semantic and
+          # link drift).
+          { find www-client/ungoogled-chromium/files -name '*.patch' -print0 |
+              xargs -0 grep -h '^--- a/';
+            find www-client/ungoogled-chromium/files -name '*.patch' -print0 |
+              xargs -0 grep -h '^\+\+\+ b/'; } |
+            sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-overlay.txt
+          EB="www-client/ungoogled-chromium/ungoogled-chromium-${{ needs.resolve.outputs.pv }}.ebuild"
+          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ')
+          docker exec -e SHAS="$SHAS" gentoo bash -c '
+            set -uo pipefail
+            D=$(portageq distdir / 2>/dev/null)
+            [ -n "$D" ] && [ -d "$D" ] || D=/var/cache/distfiles
+            [ -d "$D" ] || D=/usr/portage/distfiles
+            {
+              for s in $SHAS; do
+                for f in "$D"/*-"$s".patch; do
+                  [ -f "$f" ] || continue
+                  grep -h "^--- a/" "$f"
+                  grep -h "^\+\+\+ b/" "$f"
+                done
+              done; } 2>/dev/null |
+              sed -e "s|^--- a/||" -e "s|^+++ b/||" | grep "\.cc$" > /workspace/touched-upstream.txt
+          ' || echo "::warning::upstream-patch derivation failed - overlay set only" >&2
+          cat touched-overlay.txt touched-upstream.txt 2>/dev/null | sort -u > touched-cc.txt
           echo "touched sources: $(wc -l < touched-cc.txt)"
           pat=$(sed 's|.*/||; s|\.cc$||' touched-cc.txt | paste -sd'|' -)
           # the object targets ninja knows for those basenames
@@ -850,7 +888,7 @@ jobs:
           fi
           # -k0 so one broken file does not hide the others; the window
           # ends the run, the verdict below still reads the log
-          timeout -k 60s 235m docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
+          timeout -k 60s 300m docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
             bash -c 'ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects.txt)' \
             2>&1 | tee -a selective.log || rc=${PIPESTATUS[0]}
           if [[ $rc -eq 0 ]]; then

@@ -640,10 +640,11 @@ jobs:
   #                          (catches patch-apply and gn-gen breakage
   #                          within ~an hour)
   #   tier 1  selective build  compile the objects whose sources the
-  #                          overlay's cromite patch files touch (catches
-  #                          dead-API drift that applies cleanly) - tiers
-  #                          0 and 1 run in parallel with each other; the
-  #                          chain starts only when both succeeded
+  #                          overlay's patch files + commit patches
+  #                          touch (catches dead-API drift that applies
+  #                          cleanly) - tiers 0 and 1 run in parallel
+  #                          with each other; the chain starts only
+  #                          when both succeeded
   #   tier 2  full build       the checkpointed build-1..7 chain + gate
   #                          (the only tier that reaches the link), gated
   #                          on tier 0 + tier 1 success
@@ -758,14 +759,16 @@ jobs:
           retention-days: 30
 
   # tier 1 - selective build: compile exactly the objects whose sources
-  # the overlay's cromite patch set touches (every .cc under
-  # www-client/cromite/files/). This is the semantic-drift probe - the
-  # dead-API class (#553, the viewport-protection hunk) that applies
-  # cleanly but does not compile - bounded to the overlay-managed
-  # surface. Not covered here: the uazo/cromite commit patches the
-  # ebuild fetches as distfiles (far too large for any single window)
-  # and patched headers breaking untouched consumers (that needs the
-  # full build, tier 2). gn's object naming is not a plain source
+  # the overlay's patch files, the chromium-patches tarball categories
+  # and the CHROMIUM_COMMITS commit patches touch (every .cc under
+  # www-client/cromite/files/ plus the unpacked upstream sets). This is
+  # the semantic-drift probe - the dead-API class (#553, the
+  # viewport-protection hunk) that applies cleanly but does not compile
+  # - bounded to the overlay-managed surface. Not covered here: the
+  # fork's patch set (260 patches, ~1045 .cc files - far too large for
+  # any fast window; tier 0 catches its apply-drift under NODIE, the
+  # chain its semantic drift) and patched headers breaking untouched
+  # consumers (that needs the full build, tier 2). gn's object naming is not a plain source
   # mirror, so the targets are derived by asking ninja itself (a
   # basename collision only adds harmless extra objects). The compile
   # runs raw ninja, outside portage's phase environment, so ccache is
@@ -834,12 +837,44 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          # the touched sources: everything the overlay's cromite patch
-          # set modifies or creates (.cc only - headers have no object
-          # of their own)
+          # the touched sources: everything the patch sets applied by this
+          # build modify or create (.cc only - headers have no object of
+          # their own). Two layers:
+          #  1. the overlay-owned patches (runner side): everything under
+          #     www-client/cromite/files/ - re-derived on every base bump;
+          #  2. the upstream sets (container side): the unpacked
+          #     chromium-patches tarball categories + the CHROMIUM_COMMITS
+          #     commit patches from DISTDIR (shas parsed from the ebuild).
+          # The fork's own patch set stays out of scope - 260 patches /
+          # ~1045 .cc files is chain territory, not a fast tier (tier 0
+          # catches its apply-drift under NODIE, the chain its semantic
+          # drift).
           { find www-client/cromite/files -name '*.patch' -print0 | xargs -0 grep -h '^--- a/';
             find www-client/cromite/files -name '*.patch' -print0 | xargs -0 grep -h '^\+\+\+ b/'; } |
-            sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-cc.txt
+            sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-overlay.txt
+          EB="www-client/cromite/cromite-${{ needs.resolve.outputs.pv }}.ebuild"
+          PATCH_V=$(grep -m1 '^PATCH_V=' "$EB" | cut -d'"' -f2)
+          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ')
+          docker exec -e PATCH_V="$PATCH_V" -e SHAS="$SHAS" gentoo bash -c '
+            set -uo pipefail
+            D=$(portageq distdir / 2>/dev/null)
+            [ -n "$D" ] && [ -d "$D" ] || D=/var/cache/distfiles
+            [ -d "$D" ] || D=/usr/portage/distfiles
+            CPD=$(find /var/tmp/portage -maxdepth 4 -type d -name "chromium-patches-$PATCH_V" 2>/dev/null | head -1)
+            { if [ -n "$CPD" ]; then
+                grep -rh "^--- a/" "$CPD" --include="*.patch"
+                grep -rh "^\+\+\+ b/" "$CPD" --include="*.patch"
+              fi
+              for s in $SHAS; do
+                for f in "$D"/*-"$s".patch; do
+                  [ -f "$f" ] || continue
+                  grep -h "^--- a/" "$f"
+                  grep -h "^\+\+\+ b/" "$f"
+                done
+              done; } 2>/dev/null |
+              sed -e "s|^--- a/||" -e "s|^+++ b/||" | grep "\.cc$" > /workspace/touched-upstream.txt
+          ' || echo "::warning::upstream-patch derivation failed - overlay set only" >&2
+          cat touched-overlay.txt touched-upstream.txt 2>/dev/null | sort -u > touched-cc.txt
           echo "touched sources: $(wc -l < touched-cc.txt)"
           pat=$(sed 's|.*/||; s|\.cc$||' touched-cc.txt | paste -sd'|' -)
           # the object targets ninja knows for those basenames

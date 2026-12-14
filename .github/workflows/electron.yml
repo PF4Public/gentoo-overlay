@@ -646,10 +646,11 @@ jobs:
   #                          (catches patch-apply and gn-gen breakage
   #                          within ~an hour)
   #   tier 1  selective build  compile the objects whose sources the
-  #                          overlay's electron patch files touch (catches
-  #                          dead-API drift that applies cleanly) - tiers
-  #                          0 and 1 run in parallel with each other; the
-  #                          chain starts only when both succeeded
+  #                          overlay's patch files + commit patches
+  #                          touch (catches dead-API drift that applies
+  #                          cleanly) - tiers 0 and 1 run in parallel
+  #                          with each other; the chain starts only
+  #                          when both succeeded
   #   tier 2  full build       the checkpointed build-1..7 chain + gate
   #                          (the only tier that reaches the link), gated
   #                          on tier 0 + tier 1 success
@@ -758,13 +759,13 @@ jobs:
           retention-days: 30
 
   # tier 1 - selective build: compile exactly the objects whose sources
-  # the overlay's electron patch set touches (every .cc under
-  # dev-util/electron/files/). This is the semantic-drift probe - the
-  # dead-API class that applies cleanly but does not compile - bounded
-  # to the overlay-managed surface. Not covered here: the
-  # chromium-patches archive categories the ebuild adds, the fetched
-  # commit patches, and patched headers breaking untouched consumers
-  # (that needs the full build, tier 2). The derivation takes every
+  # the overlay's patch files, the chromium-patches tarball categories,
+  # the copium patch and the CHROMIUM_COMMITS commit patches touch
+  # (every .cc under dev-util/electron/files/ plus the unpacked
+  # upstream sets). This is the semantic-drift probe - the dead-API
+  # class that applies cleanly but does not compile - bounded to the
+  # overlay-managed surface. Not covered here: patched headers breaking
+  # untouched consumers (that needs the full build, tier 2). The derivation takes every
   # .patch under files/ - a superset of what the ebuild applies under
   # the base USE (stale version-pinned ones included; their wasted
   # compiles are clean by construction). gn's object naming is not a
@@ -836,12 +837,49 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          # the touched sources: everything the overlay's electron patch
-          # set modifies or creates (.cc only - headers have no object
-          # of their own)
+          # the touched sources: everything the patch sets applied by this
+          # build modify or create (.cc only - headers have no object of
+          # their own). Two layers:
+          #  1. the overlay-owned patches (runner side): everything under
+          #     dev-util/electron/files/;
+          #  2. the upstream sets (container side): the unpacked
+          #     chromium-patches tarball categories, the copium patch the
+          #     ebuild references, + the CHROMIUM_COMMITS commit patches
+          #     from DISTDIR (shas parsed from the ebuild).
           { find dev-util/electron/files -name '*.patch' -print0 | xargs -0 grep -h '^--- a/';
             find dev-util/electron/files -name '*.patch' -print0 | xargs -0 grep -h '^\+\+\+ b/'; } |
-            sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-cc.txt
+            sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-overlay.txt
+          EB="dev-util/electron/electron-${{ needs.resolve.outputs.pv }}.ebuild"
+          PATCH_V=$(grep -m1 '^PATCH_V=' "$EB" | cut -d'"' -f2)
+          COPIUM=$(grep -oE 'copium/[A-Za-z0-9._-]+\.patch' "$EB" | sort -u)
+          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ')
+          docker exec -e PATCH_V="$PATCH_V" -e COPIUM="$COPIUM" -e SHAS="$SHAS" gentoo bash -c '
+            set -uo pipefail
+            D=$(portageq distdir / 2>/dev/null)
+            [ -n "$D" ] && [ -d "$D" ] || D=/var/cache/distfiles
+            [ -d "$D" ] || D=/usr/portage/distfiles
+            CPM=$(find /var/tmp/portage -maxdepth 4 -type d -name copium 2>/dev/null | head -1)
+            CPD=$(find /var/tmp/portage -maxdepth 4 -type d -name "chromium-patches-$PATCH_V" 2>/dev/null | head -1)
+            { if [ -n "$CPD" ]; then
+                grep -rh "^--- a/" "$CPD" --include="*.patch"
+                grep -rh "^\+\+\+ b/" "$CPD" --include="*.patch"
+              fi
+              for c in $COPIUM; do
+                [ -n "$CPM" ] && [ -f "$CPM/${c#copium/}" ] && {
+                  grep -h "^--- a/" "$CPM/${c#copium/}"
+                  grep -h "^\+\+\+ b/" "$CPM/${c#copium/}"
+                }
+              done
+              for s in $SHAS; do
+                for f in "$D"/*-"$s".patch; do
+                  [ -f "$f" ] || continue
+                  grep -h "^--- a/" "$f"
+                  grep -h "^\+\+\+ b/" "$f"
+                done
+              done; } 2>/dev/null |
+              sed -e "s|^--- a/||" -e "s|^+++ b/||" | grep "\.cc$" > /workspace/touched-upstream.txt
+          ' || echo "::warning::upstream-patch derivation failed - overlay set only" >&2
+          cat touched-overlay.txt touched-upstream.txt 2>/dev/null | sort -u > touched-cc.txt
           echo "touched sources: $(wc -l < touched-cc.txt)"
           pat=$(sed 's|.*/||; s|\.cc$||' touched-cc.txt | paste -sd'|' -)
           # the object targets ninja knows for those basenames
