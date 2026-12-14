@@ -22,7 +22,7 @@ S="${WORKDIR}"
 LICENSE="BSD"
 SLOT="0"
 KEYWORDS="~amd64"
-IUSE="convert-dict widevine"
+IUSE="convert-dict enable-driver widevine"
 
 RESTRICT="mirror strip"
 REQUIRED_USE="
@@ -98,6 +98,15 @@ src_install() {
 	if use convert-dict; then
 		newexe "./usr/$(get_libdir)/${browser}/update-dicts.sh" update-dicts.sh
 		doexe ./usr/$(get_libdir)/${browser}/convert_dict
+	fi
+
+	# chromedriver ships inside the release tarball (the release builds with
+	# enable-driver). No /usr/bin symlink on purpose: www-client/ungoogled-
+	# chromium owns /usr/bin/ungoogled-chromedriver when built with
+	# enable-driver, and a symlink from both packages would collide.
+	if use enable-driver; then
+		exeinto "${CHROMIUM_HOME}"
+		doexe "./usr/$(get_libdir)/${browser}/chromedriver"
 	fi
 
 	# The launcher script must export the correct desktop file name
@@ -187,5 +196,10 @@ pkg_postinst() {
 	if use widevine; then
 		elog "widevine requires binary plugins, which are distributed separately"
 		elog "Make sure you have www-plugins/chrome-binary-plugins installed"
+	fi
+
+	if use enable-driver; then
+		elog "chromedriver is installed to ${CHROMIUM_HOME}/chromedriver (no"
+		elog "/usr/bin symlink - www-client/ungoogled-chromium owns that name)"
 	fi
 }
