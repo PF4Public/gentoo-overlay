@@ -609,6 +609,10 @@ jobs:
   # verdict stays the default build's. The list is static (it was derived
   # from a static env by the resolve job through a needs output, which
   # expanded to an empty matrix on 2026-12-04 and is no longer needed).
+  # `features` (optional) is the extra FEATURES for the variant's emerge
+  # (merged into make.conf's FEATURES line via its ${FEATURES} reference);
+  # empty for every variant except the test one, which needs FEATURES=test
+  # for portage to run the ebuild's src_test at all.
   ebuild:
     needs: [resolve, build-gate]
     if: >-
@@ -636,6 +640,9 @@ jobs:
           - use: "bundled-toolchain"
             experimental: true
           - use: "cfi thinlto"
+            experimental: true
+          - use: "test"
+            features: "test"
             experimental: true
     steps:
       - name: Checkout
@@ -681,7 +688,7 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          timeout -k 60s 270m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
+          timeout -k 60s 270m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" -e FEATURES="${{ matrix.features }}" gentoo \
             emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
             --autounmask --autounmask-write --autounmask-continue -v1 \
             ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
@@ -690,10 +697,12 @@ jobs:
             exit 0
           fi
           # rc != 0: timed out (124) or errored — the verdict is whether the log
-          # shows real build errors, not whether it finished within the window
-          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors' build.log; then
+          # shows real build errors (a failed test phase counts as one, since
+          # portage's "failed (test phase):" line is otherwise not a build marker),
+          # not whether it finished within the window
+          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors|failed \(test phase\):' build.log; then
             echo "build errors found (rc=${rc}) — marking red" >&2
-            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors' build.log | tail -25 >&2
+            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |emerge: there were one or more errors|failed \(test phase\):' build.log | tail -25 >&2
             exit 1
           fi
           echo "rc=${rc} with no build errors in the log — slow but healthy, marking green"
