@@ -16,7 +16,7 @@ LICENSE+=" IJG ISC LGPL-2 LGPL-2.1 MIT MPL-1.1 MPL-2.0 Ms-PL PSF-2 SGI-B-2.0 SSL
 LICENSE+=" Unicode-DFS-2015 Unlicense UoI-NCSA ZLIB libtiff openssl"
 SLOT="$(ver_cut 1)/$(ver_cut 2-)"
 KEYWORDS="amd64"
-RESTRICT="mirror"
+RESTRICT="mirror strip"
 
 RDEPEND="
 	app-eselect/eselect-electron
