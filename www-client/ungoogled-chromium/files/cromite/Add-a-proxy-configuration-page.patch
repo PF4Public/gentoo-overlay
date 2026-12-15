@@ -1452,3 +1452,62 @@ diff --git a/net/proxy_resolution/proxy_config.h b/net/proxy_resolution/proxy_co
  
      // Returns one of {&proxies_for_http, &proxies_for_https, &proxies_for_ftp,
      // &fallback_proxies}, or NULL if there is no proxy to use.
+diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
+--- a/chrome/browser/ui/webui/BUILD.gn
++++ b/chrome/browser/ui/webui/BUILD.gn
+@@ -23,35 +23,55 @@
+ }
+ 
+ generate_allowlist_from_histograms_file("webui_hosts") {
+   namespace = "webui_metrics"
+   input_xml_file = "//tools/metrics/histograms/metadata/page/histograms.xml"
+   output_file = "webui_hosts.h"
+   tag = "variant"
+   allow_list_name = "WebUIHost"
+ }
+ 
++source_set("proxy_config_ui") {
++  sources = [ "proxy_config_ui.cc" ]
++  public = [ "proxy_config_ui.h" ]
++
++  public_deps = [ "//chrome/common" ]
++
++  deps = [
++    "//base",
++    "//chrome/browser:browser_process",
++    "//chrome/browser:primitives",
++    "//chrome/browser/net",
++    "//components/prefs",
++    "//components/proxy_config",
++    "//content/public/browser",
++    "//ui/webui",
++    "//url",
++  ]
++}
++
+ source_set("configs") {
+   check_includes_strict = true
+   public = [
+     "chrome_untrusted_web_ui_configs.h",
+     "chrome_web_ui_configs.h",
+   ]
+   sources = [
+     "chrome_untrusted_web_ui_configs.cc",
+     "chrome_web_ui_configs.cc",
+   ]
+ 
+   deps = [
+     ":gcm_internals_ui",
+     ":net_export_ui",
+     ":ntp_tiles_internals_ui",
++    ":proxy_config_ui",
+     ":signin_internals_ui",
+     ":webui",
+     "//chrome/browser/actor/ui:actor_overlay",
+     "//chrome/browser/browser_actuator/internals",
+     "//chrome/browser/contextual_tasks:ui",
+     "//chrome/browser/glic",
+     "//chrome/browser/ui/webui/about",
+     "//chrome/browser/ui/webui/accessibility",
+     "//chrome/browser/ui/webui/actor_internals",
+     "//chrome/browser/ui/webui/autofill_and_password_manager_internals",
