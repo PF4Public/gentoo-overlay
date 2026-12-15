@@ -89,6 +89,9 @@ pkg_setup() {
 	)
 	export DOTNET_PKG_BUILD_EXTRA_ARGS=(
 		-p:TargetFrameworks=net10.0
+		# src/Directory.Build.props pins <Version>0.0.0</Version>; without an
+		# override the UI reports "Jackett Version v0.0.0"
+		-p:Version="${PV}"
 	)
 }
 
