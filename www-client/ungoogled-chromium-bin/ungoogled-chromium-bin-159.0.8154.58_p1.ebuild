@@ -41,6 +41,7 @@ RDEPEND="
 	x11-libs/libXtst
 	x11-libs/libxcb
 	media-libs/libva
+	media-libs/mesa:=[gbm(+)]
 	>=net-print/cups-1.3.11
 	dev-libs/expat
 	dev-libs/glib:2
