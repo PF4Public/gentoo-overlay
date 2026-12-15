@@ -100,7 +100,7 @@ jobs:
         with:
           minimal: true
           accept-keywords: |
-            dev-util/electron-bin ~amd64 amd64
+            dev-util/electron-bin **
 
       - name: Build
         if: steps.atoms.outputs.atoms != ''

@@ -37,7 +37,7 @@ env:
   BUILD_LLVM_SLOT: "23 -22 -21"
 
   ACCEPT_KEYWORDS_LIST: |
-    www-client/ungoogled-chromium ~amd64
+    www-client/ungoogled-chromium **
     llvm-core/* ~amd64
     llvm-runtimes/* ~amd64
     dev-build/gn ~amd64

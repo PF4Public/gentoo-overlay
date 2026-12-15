@@ -100,7 +100,7 @@ jobs:
         with:
           minimal: true
           accept-keywords: |
-            www-client/ungoogled-chromium-bin ~amd64 amd64
+            www-client/ungoogled-chromium-bin **
 
       - name: Build
         if: steps.atoms.outputs.atoms != ''
@@ -191,7 +191,7 @@ jobs:
         with:
           minimal: true
           accept-keywords: |
-            www-client/ungoogled-chromium-bin ~amd64 amd64
+            www-client/ungoogled-chromium-bin **
 
       - name: Apply USE flags
         if: steps.atoms.outputs.atoms != ''

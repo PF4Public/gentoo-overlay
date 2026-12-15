@@ -37,7 +37,7 @@ env:
   BUILD_LLVM_SLOT: "23 -22 -21"
 
   ACCEPT_KEYWORDS_LIST: |
-    dev-util/electron ~amd64
+    dev-util/electron **
     llvm-core/* ~amd64
     llvm-runtimes/* ~amd64
     dev-build/gn ~amd64
