@@ -139,6 +139,7 @@ jobs:
       fail-fast: false
       matrix:
         use:
+          - enable-driver
           - qt6
 
     steps:
