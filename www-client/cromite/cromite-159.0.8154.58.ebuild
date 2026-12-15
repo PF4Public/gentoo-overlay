@@ -41,7 +41,7 @@ CHROMIUM_LANGS="af am ar as az be bg bn bs ca cs cy da de el en-GB es es-419 et 
 	nb ne nl or pa pl pt-BR pt-PT ro ru si sk sl sq sr sr-Latn sv sw ta te th tr uk ur uz
 	vi zh-CN zh-HK zh-TW zu"
 
-CROMITE_COMMIT_ID="b070513ccc5e155d6c3e81200514f8dee27de71c"
+CROMITE_COMMIT_ID="49065f2308a0edb36d62dd9cbf862f5c35d367af"
 # CROMITE_PR_COMMITS=(
 # 	8a749421011cf10f461bdd5619a0bfda6a4ae0f7
 # )
@@ -49,6 +49,7 @@ CROMITE_COMMIT_ID="b070513ccc5e155d6c3e81200514f8dee27de71c"
 declare -A CHROMIUM_COMMITS=(
 	# ["27f8690db999f6e56f0af7a9ea3d28a019ed72ca"]="." #152+
 	["-cf94ed446320d35c8613ed9b3ffb6e6a61bfcb5f"]="." # ffmpeg 9
+	["f04462311f17e0272b125f6bd7278d80fa894563"]="." # fix build with unbundled zstd (#552)
 	# ["-162dc276a85b4f7d353adbe312d05d8e7a4c28e3"]="." # 157: chromium-157-ffmpeg-it35-revert.patch
 	# ["-bf6be9310a07b981edf81e0ac9b89dead09be35c"]="." # ffmpeg 9
 	# ["-c72c7b0971e3e31974b0adea0dac42278e22e3b0"]="third_party/devtools-frontend/src" # need gn >= 2459
