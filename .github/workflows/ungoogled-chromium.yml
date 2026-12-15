@@ -874,7 +874,14 @@ jobs:
               done; } 2>/dev/null |
               sed -e "s|^--- a/||" -e "s|^+++ b/||" | grep "\.cc$" > /workspace/touched-upstream.txt
           ' || echo "::warning::upstream-patch derivation failed - overlay set only" >&2
-          cat touched-overlay.txt touched-upstream.txt 2>/dev/null | sort -u > touched-cc.txt
+          cat touched-overlay.txt touched-upstream.txt 2>/dev/null | sort -u > touched-all.txt
+          # Test sources are out of scope: their objects are not part of the
+          # shipped browser, and compiling them drags in test-only dependency
+          # closures the release configuration neither needs nor (in UGC-
+          # pruned areas) can satisfy. Apply-drift of patches touching tests
+          # is still tier 0's verdict - NODIE applies them individually.
+          grep -vE '(_test|_unittest|_browsertest|_interaction_test|_integration_test|_functional_test|_performance_test|_system_test|_fuzzer|_test_support|_benchmarks)\.cc$|(^|/)(tests?|testing)/|_(tests?|unittests|browsertests)/' touched-all.txt > touched-cc.txt || true
+          echo "test sources filtered out: $(( $(wc -l < touched-all.txt) - $(wc -l < touched-cc.txt) ))"
           echo "touched sources: $(wc -l < touched-cc.txt)"
           pat=$(sed 's|.*/||; s|\.cc$||' touched-cc.txt | paste -sd'|' -)
           # the object targets ninja knows for those basenames
