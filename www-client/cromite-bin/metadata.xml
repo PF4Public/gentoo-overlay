@@ -12,4 +12,7 @@
 		Cromite is a Chromium fork based on Bromite with built-in support
 		for ad blocking and an eye for privacy.
 	</longdescription>
+	<use>
+		<flag name="enable-driver">Install the bundled chromedriver into /opt/cromite (no /usr/bin symlink - the source cromite package owns that name when built with enable-driver)</flag>
+	</use>
 </pkgmetadata>

@@ -23,6 +23,7 @@ S="${WORKDIR}"
 
 LICENSE="GPL-3"
 SLOT="0"
+IUSE="enable-driver"
 # KEYWORDS="~amd64"
 
 RESTRICT="bindist mirror strip"
@@ -80,6 +81,15 @@ src_install() {
 	doexe "./usr/$(get_libdir)/${browser}/chrome"
 	doexe "./usr/$(get_libdir)/${browser}/chrome_crashpad_handler"
 	doexe "${FILESDIR}/chromium-launcher.sh"
+
+	# chromedriver ships inside the release tarball (the release builds with
+	# enable-driver). No /usr/bin symlink on purpose: the source cromite
+	# ebuild owns /usr/bin/cromite-chromedriver when built with
+	# enable-driver, and a symlink from both packages would collide.
+	if use enable-driver; then
+		exeinto "${CHROMIUM_HOME}"
+		doexe "./usr/$(get_libdir)/${browser}/chromedriver"
+	fi
 
 	dosym "${CHROMIUM_HOME}/chromium-launcher.sh" /usr/bin/cromite-browser-bin
 	dosym "${CHROMIUM_HOME}/chromium-launcher.sh" /usr/bin/cromite-bin
