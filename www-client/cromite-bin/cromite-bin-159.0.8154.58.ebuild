@@ -57,6 +57,7 @@ RDEPEND="
 	media-libs/alsa-lib
 	media-fonts/liberation-fonts
 	net-misc/curl
+	sys-libs/zlib:=[minizip]
 	net-print/cups
 	dev-libs/expat
 	dev-libs/glib:2
