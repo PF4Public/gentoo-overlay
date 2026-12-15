@@ -70,6 +70,7 @@ runs:
       with:
         name: ${{ inputs.name }}-00
         path: state-chunks/${{ inputs.name }}-00*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 01
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-01')
@@ -77,6 +78,7 @@ runs:
       with:
         name: ${{ inputs.name }}-01
         path: state-chunks/${{ inputs.name }}-01*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 02
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-02')
@@ -84,6 +86,7 @@ runs:
       with:
         name: ${{ inputs.name }}-02
         path: state-chunks/${{ inputs.name }}-02*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 03
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-03')
@@ -91,6 +94,7 @@ runs:
       with:
         name: ${{ inputs.name }}-03
         path: state-chunks/${{ inputs.name }}-03*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 04
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-04')
@@ -98,6 +102,7 @@ runs:
       with:
         name: ${{ inputs.name }}-04
         path: state-chunks/${{ inputs.name }}-04*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 05
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-05')
@@ -105,6 +110,7 @@ runs:
       with:
         name: ${{ inputs.name }}-05
         path: state-chunks/${{ inputs.name }}-05*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 06
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-06')
@@ -112,6 +118,7 @@ runs:
       with:
         name: ${{ inputs.name }}-06
         path: state-chunks/${{ inputs.name }}-06*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 07
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-07')
@@ -119,6 +126,7 @@ runs:
       with:
         name: ${{ inputs.name }}-07
         path: state-chunks/${{ inputs.name }}-07*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 08
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-08')
@@ -126,6 +134,7 @@ runs:
       with:
         name: ${{ inputs.name }}-08
         path: state-chunks/${{ inputs.name }}-08*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 09
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-09')
@@ -133,6 +142,7 @@ runs:
       with:
         name: ${{ inputs.name }}-09
         path: state-chunks/${{ inputs.name }}-09*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 10
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-10')
@@ -140,6 +150,7 @@ runs:
       with:
         name: ${{ inputs.name }}-10
         path: state-chunks/${{ inputs.name }}-10*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 11
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-11')
@@ -147,6 +158,7 @@ runs:
       with:
         name: ${{ inputs.name }}-11
         path: state-chunks/${{ inputs.name }}-11*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 12
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-12')
@@ -154,6 +166,7 @@ runs:
       with:
         name: ${{ inputs.name }}-12
         path: state-chunks/${{ inputs.name }}-12*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 13
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-13')
@@ -161,6 +174,7 @@ runs:
       with:
         name: ${{ inputs.name }}-13
         path: state-chunks/${{ inputs.name }}-13*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 14
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-14')
@@ -168,6 +182,7 @@ runs:
       with:
         name: ${{ inputs.name }}-14
         path: state-chunks/${{ inputs.name }}-14*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 15
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-15')
@@ -175,6 +190,7 @@ runs:
       with:
         name: ${{ inputs.name }}-15
         path: state-chunks/${{ inputs.name }}-15*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 16
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-16')
@@ -182,6 +198,7 @@ runs:
       with:
         name: ${{ inputs.name }}-16
         path: state-chunks/${{ inputs.name }}-16*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 17
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-17')
@@ -189,6 +206,7 @@ runs:
       with:
         name: ${{ inputs.name }}-17
         path: state-chunks/${{ inputs.name }}-17*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 18
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-18')
@@ -196,6 +214,7 @@ runs:
       with:
         name: ${{ inputs.name }}-18
         path: state-chunks/${{ inputs.name }}-18*
+        if-no-files-found: ignore
         retention-days: 3
     - name: Upload state chunk 19
       if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-19')
@@ -203,6 +222,7 @@ runs:
       with:
         name: ${{ inputs.name }}-19
         path: state-chunks/${{ inputs.name }}-19*
+        if-no-files-found: ignore
         retention-days: 3
     # the meta carries the expected sha256, the restore side verifies against it;
     # upload it only after all chunks, so a partial upload never leaves a meta
