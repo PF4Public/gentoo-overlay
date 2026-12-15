@@ -140,6 +140,7 @@ jobs:
       matrix:
         use:
           - convert-dict
+          - enable-driver
           - widevine
 
     steps:
