@@ -385,6 +385,14 @@ pkg_setup() {
 	)
 }
 
+src_unpack() {
+	git-r3_src_unpack
+	# git-r3 (inherited after dotnet-pkg) replaces the eclass src_unpack, so
+	# populate the local nuget feed the offline restore reads from explicitly;
+	# otherwise restore fails with NU1301 (temp/nugets missing).
+	dotnet-pkg_src_unpack
+}
+
 src_prepare() {
 	dotnet-pkg_src_prepare
 	dotnet-pkg_remove-bad "src/Jackett.sln"
