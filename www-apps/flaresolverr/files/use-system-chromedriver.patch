@@ -1,0 +1,84 @@
+--- a/src/utils.py
++++ b/src/utils.py
+@@ -1,3 +1,4 @@
++import glob
+ import json
+ import logging
+ import os
+@@ -192,9 +193,13 @@
+         # running inside Docker
+         driver_exe_path = "/app/chromedriver"
+     else:
+-        version_main = get_chrome_major_version()
++        # use the system chromedriver instead of downloading a matching one;
++        # a driver path is always set here, so the patcher never reaches its
++        # network download branch
+         if PATCHED_DRIVER_PATH is not None:
+             driver_exe_path = PATCHED_DRIVER_PATH
++        else:
++            driver_exe_path = get_system_chromedriver()
+ 
+     # detect chrome path
+     browser_executable_path = get_chrome_exe_path()
+@@ -231,6 +236,40 @@
+     return driver
+ 
+ 
++def get_system_chromedriver() -> str:
++    """Locate the system chromedriver and return a writable copy of it.
++
++    The vendored undetected_chromedriver rewrites the cdc_ detection marker
++    in the driver binary in place and downloads one from the network when no
++    driver path is given. Gentoo ships a chromedriver matching the installed
++    browser, so hand it a writable copy and never download anything.
++    """
++    candidates = []
++    for name in ("ungoogled-chromedriver", "chromedriver"):
++        path = shutil.which(name)
++        if path is not None:
++            candidates.append(path)
++    candidates.extend(glob.glob("/opt/chromium-browser/chromedriver"))
++    candidates.extend(glob.glob("/usr/lib*/ungoogled-chromium-browser*/chromedriver"))
++    for src in candidates:
++        if not os.path.isfile(src) or not os.access(src, os.R_OK):
++            continue
++        cache_dir = os.path.join(
++            os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
++            "flaresolverr",
++        )
++        os.makedirs(cache_dir, exist_ok=True)
++        dst = os.path.join(cache_dir, "chromedriver")
++        if not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst):
++            shutil.copy2(src, dst)
++        return dst
++    raise Exception(
++        "No system chromedriver found; install "
++        "www-client/ungoogled-chromium[enable-driver] or "
++        "www-client/ungoogled-chromium-bin[enable-driver]"
++    )
++
++
+ def get_chrome_exe_path() -> str:
+     global CHROME_EXE_PATH
+     if CHROME_EXE_PATH is not None:
+@@ -248,7 +287,19 @@
+     if os.path.exists(chrome_path):
+         CHROME_EXE_PATH = chrome_path
+         return CHROME_EXE_PATH
+-    # system
++    # system: prefer the ungoogled-chromium launchers installed by the
++    # browser packages (www-client/ungoogled-chromium and -bin); the generic
++    # search below only knows the Google/Chromium binary names
++    for name in (
++        "ungoogled-chromium-browser",
++        "ungoogled-chromium",
++        "chromium-browser-bin",
++        "chromium-bin",
++    ):
++        path = shutil.which(name)
++        if path is not None:
++            CHROME_EXE_PATH = path
++            return CHROME_EXE_PATH
+     CHROME_EXE_PATH = uc.find_chrome_executable()
+     return CHROME_EXE_PATH
+ 
