@@ -47,7 +47,7 @@ CHROMIUM_LANGS="af am ar as az be bg bn bs ca cs cy da de el en-GB es es-419 et 
 # 	5794e9d12bf82620d5f24505798fecb45ca5a22d
 # )
 
-CROMITE_COMMIT_ID="b070513ccc5e155d6c3e81200514f8dee27de71c"
+#CROMITE_COMMIT_ID="b070513ccc5e155d6c3e81200514f8dee27de71c"
 
 declare -A CHROMIUM_COMMITS=(
 	# ["27f8690db999f6e56f0af7a9ea3d28a019ed72ca"]="." #152+
