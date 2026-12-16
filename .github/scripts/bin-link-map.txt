@@ -1,0 +1,61 @@
+# SONAME base -> provider mapping for .github/scripts/check-bin-links.sh.
+#
+# Format: one entry per line:
+#   <soname-base> <provider-atom> [<alternative-atom>...] [use=<FLAG>]
+#
+# The key is the SONAME BASE NAME - everything before ".so" - so a
+# version-suffix bump within a known family (libFLAC.so.14 -> libFLAC.so.15,
+# subslot changes when providers roll) does not false-positive; the binary's
+# NEEDED soname is reduced to its base before the lookup. A genuinely new
+# library family fires UNMAPPED: find the provider, add its base here, and
+# re-check the ebuilds' RDEPEND.
+#
+# Any-of providers: the check passes when ONE of the atoms appears in the
+# ebuild's RDEPEND (covers `|| ( ... )` groups and transitive providers -
+# e.g. libatk is provided by atk, but the -bin ebuilds declare its parent
+# at-spi2-core). use=FLAG requires the matched RDEPEND token to carry the
+# flag in its USE brackets.
+#
+# Derived from the DT_NEEDED audit of the 159 release binaries: ugc-bin and
+# cromite-bin carry an identical 39-entry NEEDED set; electron-bin adds
+# gtk-3, lcms2, pipewire and pulse (libffmpeg.so is bundled in the image
+# and needs no entry - the script subtracts image SONAMEs automatically).
+libasound media-libs/alsa-lib
+libatk-1.0 app-accessibility/atk app-accessibility/at-spi2-core
+libatk-bridge-2.0 app-accessibility/at-spi2-atk app-accessibility/at-spi2-core
+libatspi app-accessibility/at-spi2-core
+libcairo x11-libs/cairo
+libcups net-print/cups
+libdbus-1 sys-apps/dbus
+libexpat dev-libs/expat
+libFLAC media-libs/flac
+libfontconfig media-libs/fontconfig
+libgbm media-libs/mesa use=gbm
+libgio-2.0 dev-libs/glib
+libglib-2.0 dev-libs/glib
+libgobject-2.0 dev-libs/glib
+libgtk-3 x11-libs/gtk+ gui-libs/gtk
+libjpeg media-libs/libjpeg-turbo
+liblcms2 media-libs/lcms
+libminizip sys-libs/zlib use=minizip
+libnspr4 dev-libs/nspr
+libnss3 dev-libs/nss
+libnssutil3 dev-libs/nss
+libpango-1.0 x11-libs/pango
+libpipewire-0.3 media-video/pipewire
+libpulse media-libs/libpulse media-sound/apulse
+libsmime3 dev-libs/nss
+libudev virtual/udev
+libwebp media-libs/libwebp
+libwebpdemux media-libs/libwebp
+libwebpmux media-libs/libwebp
+libX11 x11-libs/libX11
+libxcb x11-libs/libxcb
+libXcomposite x11-libs/libXcomposite
+libXdamage x11-libs/libXdamage
+libXext x11-libs/libXext
+libXfixes x11-libs/libXfixes
+libxml2 dev-libs/libxml2
+libXrandr x11-libs/libXrandr
+libxslt dev-libs/libxslt
+libz sys-libs/zlib

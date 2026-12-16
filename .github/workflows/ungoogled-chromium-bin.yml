@@ -123,6 +123,22 @@ jobs:
           done <<< "${{ steps.atoms.outputs.atoms }}"
           echo "build succeeded"
 
+      - name: Link check
+        if: steps.atoms.outputs.atoms != ''
+        shell: bash
+        run: |
+          # DT_NEEDED vs RDEPEND cross-check for the merged prebuilt binary:
+          # the --nodeps merge never resolves deps, so a missing provider is
+          # invisible here and surfaces only in a user's loader (the
+          # libminizip / libgbm incidents). The script subtracts the glibc
+          # base set and image-bundled SONAMEs, then resolves every
+          # remainder against the ebuilds' RDEPEND via the SONAME map.
+          docker exec \
+            -e EBUILDS="${{ needs.filter.outputs.ebuilds }}" \
+            -e BINS="/opt/chromium-browser/chrome /opt/chromium-browser/chrome_crashpad_handler" \
+            -e SCAN_DIRS="/opt/chromium-browser" \
+            gentoo bash /workspace/.github/scripts/check-bin-links.sh
+
       - name: Save deps
         if: always() && steps.atoms.outputs.atoms != ''
         continue-on-error: true
