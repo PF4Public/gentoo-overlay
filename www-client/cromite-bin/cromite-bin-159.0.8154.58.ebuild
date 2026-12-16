@@ -55,6 +55,12 @@ RDEPEND="
 	x11-libs/libxkbcommon
 	x11-libs/libxshmfence
 	media-libs/alsa-lib
+	media-libs/fontconfig:=
+	media-libs/flac:=
+	media-libs/libjpeg-turbo:=
+	>=media-libs/libwebp-0.4.0:=
+	>=dev-libs/libxml2-2.12.4:=[icu]
+	dev-libs/libxslt:=
 	media-fonts/liberation-fonts
 	net-misc/curl
 	sys-libs/zlib:=[minizip]
