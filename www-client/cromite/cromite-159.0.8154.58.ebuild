@@ -41,7 +41,7 @@ CHROMIUM_LANGS="af am ar as az be bg bn bs ca cs cy da de el en-GB es es-419 et 
 	nb ne nl or pa pl pt-BR pt-PT ro ru si sk sl sq sr sr-Latn sv sw ta te th tr uk ur uz
 	vi zh-CN zh-HK zh-TW zu"
 
-CROMITE_COMMIT_ID="49065f2308a0edb36d62dd9cbf862f5c35d367af"
+CROMITE_COMMIT_ID="6425ec585d35abf15978747ef8ea5bd7fdca4abe"
 # CROMITE_PR_COMMITS=(
 # 	8a749421011cf10f461bdd5619a0bfda6a4ae0f7
 # )
@@ -1544,6 +1544,7 @@ src_prepare() {
 		third_party/oak
 		third_party/omnibox_proto
 		third_party/one_euro_filter
+		third_party/openh264rs
 		third_party/openscreen
 		third_party/openscreen/src/third_party/
 		third_party/openscreen/src/third_party/tinycbor/src/src
