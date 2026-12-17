@@ -12,7 +12,7 @@ inherit chromium-2 desktop xdg
 
 DESCRIPTION="Modifications to Chromium for removing Google integration and enhancing privacy"
 HOMEPAGE="https://www.chromium.org/Home https://github.com/ungoogled-software/ungoogled-chromium"
-DL_URL="https://github.com/PF4Public/gentoo-overlay/releases/download/ungoogled-chromium/${PV}"
+DL_URL="https://github.com/PF4Public/gentoo-overlay/releases/download/ungoogled-chromium/${PVR}"
 SRC_URI="
 	amd64? ( ${DL_URL}/x86-64-debug.tar.bz2 -> ${PF}-x86-64-debug.tar.bz2 )"
 	# x86? ( ${DL_URL}/i686.tar.bz2 -> ${PF}-i686.tar.bz2 )"
