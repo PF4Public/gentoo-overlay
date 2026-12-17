@@ -880,14 +880,17 @@ jobs:
           # closures the release configuration neither needs nor (in UGC-
           # pruned areas) can satisfy. Apply-drift of patches touching tests
           # is still tier 0's verdict - NODIE applies them individually.
-          grep -vE '(_test|_unittest|_browsertest|_interaction_test|_integration_test|_functional_test|_performance_test|_system_test|_fuzzer|_test_support|_benchmarks)\.cc$|(^|/)(tests?|testing)/|_(tests?|unittests|browsertests)/' touched-all.txt > touched-cc.txt || true
+          grep -vE '(_test|_test_common|_test_util|_unittest|_browsertest|_interaction_test|_integration_test|_functional_test|_performance_test|_system_test|_fuzzer|_test_support|_benchmarks)\.cc$|(^|/)(tests?|testing)(/|\.cc$)|_(tests?|unittests|browsertests)/' touched-all.txt > touched-cc.txt || true
           echo "test sources filtered out: $(( $(wc -l < touched-all.txt) - $(wc -l < touched-cc.txt) ))"
           echo "touched sources: $(wc -l < touched-cc.txt)"
           pat=$(sed 's|.*/||; s|\.cc$||' touched-cc.txt | paste -sd'|' -)
-          # the object targets ninja knows for those basenames
+          # the object targets ninja knows for those basenames - the pattern must be
+          # the FULL final path component: a suffix match would let generic names
+          # like 'common' or 'testing' pull in unrelated objects (test-support ones
+          # included, whose closures reach test machinery the lite tarball prunes)
           docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
             ninja -C out/Release -t targets all > all-targets.txt 2>/dev/null || true
-          grep -oE "^obj/[^:]*(${pat})\.o:" all-targets.txt | tr -d ':' | sort -u > objects.txt
+          grep -oE "^obj/([^:]*/)?(${pat})\.o:" all-targets.txt | tr -d ':' | sort -u > objects.txt
           echo "object targets: $(wc -l < objects.txt)"
           if [[ ! -s objects.txt ]]; then
             echo "no objects derived - nothing to probe" >&2
