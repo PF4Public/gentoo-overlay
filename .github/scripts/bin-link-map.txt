@@ -57,5 +57,6 @@ libXext x11-libs/libXext
 libXfixes x11-libs/libXfixes
 libxml2 dev-libs/libxml2
 libXrandr x11-libs/libXrandr
+libXtst x11-libs/libXtst
 libxslt dev-libs/libxslt
 libz sys-libs/zlib
