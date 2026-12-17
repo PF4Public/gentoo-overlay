@@ -686,7 +686,7 @@ jobs:
             cp "$template" "$target"
           fi
           # point the download at this release (idempotent)
-          sed -E -i "s|^[[:space:]]*DL_URL=.*|DL_URL=\"https://github.com/PF4Public/gentoo-overlay/releases/download/electron/\${PV}\"|" "$target"
+          sed -E -i "s|^[[:space:]]*DL_URL=.*|DL_URL=\"https://github.com/PF4Public/gentoo-overlay/releases/download/electron/\${PVR}\"|" "$target"
           # the template may carry a stable keyword; a new version starts testing
           sed -E -i 's/^([[:space:]]*)KEYWORDS=.*/\1KEYWORDS="~amd64"/' "$target"
           # point SRC_URI at this run's binary, wiring the debug USE flag when
