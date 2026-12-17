@@ -41,6 +41,7 @@ RDEPEND="
 	x11-libs/libXtst
 	x11-libs/libxcb
 	media-libs/libva
+	media-libs/mesa:=[gbm(+)]
 	>=net-print/cups-1.3.11
 	dev-libs/expat
 	dev-libs/glib:2
@@ -59,6 +60,7 @@ RDEPEND="
 	x11-libs/pango
 	media-libs/flac
 	>=media-libs/libwebp-0.4.0
+	sys-libs/zlib:=[minizip]
 	>=media-libs/libavif-1.2.0
 	app-accessibility/at-spi2-core
 	x11-libs/gtk+:3[X]
