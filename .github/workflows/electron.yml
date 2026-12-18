@@ -1080,6 +1080,13 @@ jobs:
           set -euo pipefail
           docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" -e USE="${{ needs.resolve.outputs.use }} test" gentoo \
             bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s %s\n" "$ATOM" "$USE" >> "$f"; tail -1 "$f"'
+          # FEATURES=test scoped to the target package only: package.env maps
+          # the atom to the env file, and FEATURES is an incremental var, so it
+          # appends to the global set. A global FEATURES=test would force the
+          # test USE across the whole graph and trip deps' REQUIRED_USE
+          # (simdjson's test?(tools) broke dep resolution under it).
+          docker exec -e ATOM="${{ needs.resolve.outputs.atom }}" gentoo \
+            bash -c 'mkdir -p /etc/portage/env /etc/portage/package.env; printf "FEATURES=\"test\"\n" > /etc/portage/env/ci-test.conf; printf "%s /etc/portage/env/ci-test.conf\n" "$ATOM" > /etc/portage/package.env/ci-test'
 
       - name: Build and test
         # same bounded-window verdict as the probes: 270m in-step + overhead
@@ -1089,7 +1096,7 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          timeout -k 60s 270m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" -e FEATURES=test gentoo \
+          timeout -k 60s 270m docker exec -e EXTRA_GN="${{ env.EXTRA_GN }}" gentoo \
             emerge --getbinpkg --buildpkg-exclude "${{ needs.resolve.outputs.atom }}" \
             --autounmask --autounmask-write --autounmask-continue -v1 \
             ${{ needs.resolve.outputs.atom }} 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
@@ -1359,6 +1366,7 @@ jobs:
     permissions:
       contents: write
       actions: write
+      workflows: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
