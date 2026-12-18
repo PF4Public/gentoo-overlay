@@ -188,6 +188,11 @@ jobs:
             for f in official thinlto optimize-thinlto pgo; do
               grep -qx "$f" <<< "$defined" && use+=" -$f"
             done
+            # the debug link surfaces undefined refs the cromite patch set
+            # leaves in chromedriver's thin closure (content-settings registry,
+            # GPC runtime feature) that release's LTO/official settings hide -
+            # skip the driver in debug instead of forking in the missing deps
+            grep -qx "enable-driver" <<< "$defined" && use+=" -enable-driver"
           fi
 
           echo "pv=${pv}" >> "$GITHUB_OUTPUT"
