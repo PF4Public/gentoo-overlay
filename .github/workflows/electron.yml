@@ -1366,7 +1366,6 @@ jobs:
     permissions:
       contents: write
       actions: write
-      workflows: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1386,7 +1385,11 @@ jobs:
             echo "tag ${tag} already exists, the version is already out"
             exit 0
           fi
-          git tag -a "${tag}" "${GITHUB_SHA}" -m "electron ${pv} release (test run ${GITHUB_RUN_ID})"
+          # Tag the tip of master, not the tested commit: a tag carrying
+          # workflow files older than master's trips GitHub's App push
+          # protection - and no permissions key can grant it - while the tip
+          # always contains the tested ebuild.
+          git tag -a "${tag}" "origin/master" -m "electron ${pv} release (test run ${GITHUB_RUN_ID})"
           git push origin "${tag}"
           # token pushes do not trigger other workflows, so dispatch the
           # release explicitly; --ref checks out the tag so it resolves
