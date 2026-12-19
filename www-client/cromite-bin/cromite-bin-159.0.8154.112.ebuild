@@ -90,13 +90,18 @@ src_install() {
 	doexe "./usr/$(get_libdir)/${browser}/chrome_crashpad_handler"
 	doexe "${FILESDIR}/chromium-launcher.sh"
 
-	# chromedriver ships inside the release tarball (the release builds with
-	# enable-driver). No /usr/bin symlink on purpose: the source cromite
-	# ebuild owns /usr/bin/cromite-chromedriver when built with
-	# enable-driver, and a symlink from both packages would collide.
+	# chromedriver ships inside the release tarball when the release builds
+	# with enable-driver; a debug-only release skips it (the debug link
+	# surfaces undefined refs in its closure). No /usr/bin symlink on
+	# purpose: the source cromite ebuild owns /usr/bin/cromite-chromedriver
+	# when built with enable-driver, and a symlink from both would collide.
 	if use enable-driver; then
-		exeinto "${CHROMIUM_HOME}"
-		doexe "./usr/$(get_libdir)/${browser}/chromedriver"
+		if [[ -f "./usr/$(get_libdir)/${browser}/chromedriver" ]]; then
+			exeinto "${CHROMIUM_HOME}"
+			doexe "./usr/$(get_libdir)/${browser}/chromedriver"
+		else
+			ewarn "the release tarball carries no chromedriver (debug-only release); not installing it"
+		fi
 	fi
 
 	dosym "${CHROMIUM_HOME}/chromium-launcher.sh" /usr/bin/cromite-browser-bin
