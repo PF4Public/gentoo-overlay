@@ -964,8 +964,12 @@ jobs:
           # web_package's dependency on web_package_rust_impl, leaving its
           # rewritten sources compiled by nothing; 2026-12-20 red on
           # integrity_block_parser.o). Probing them tests dead code and
-          # false-alarms. The product closure is what `ninja -n` (the default
-          # target) would build; an object is reachable iff its path appears
+          # false-alarms. The product closure is what `ninja -n` over the
+          # ebuild's product build targets would build - NOT the gn `default`
+          # (whose closure also drags in test-only edges like test_fonts, for
+          # which a non-test tree has no sources, and ninja -n aborts with an
+          # empty plan on any missing input); an object is reachable iff its
+          # path appears
           # as a whitespace-delimited token in that dry run - exact,
           # rule-agnostic, immune to the obj/x.o vs obj/x.o.d substring
           # collision. Tier 2 (the chain) stays the authoritative product
@@ -974,7 +978,7 @@ jobs:
           # the unfiltered set rather than risk skipping live code.
           docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo bash -c '
             set -uo pipefail
-            if ninja -C out/Release -n > /workspace/dry-run.txt 2>/workspace/dry-run.err && [[ -s /workspace/dry-run.txt ]]; then
+            if ninja -C out/Release -n chrome chrome_sandbox > /workspace/dry-run.txt 2>/workspace/dry-run.err && [[ -s /workspace/dry-run.txt ]]; then
               tr -s "[:space:]" "\n" < /workspace/dry-run.txt | sort -u > /workspace/closure-tokens.txt
               grep -F -x -f /workspace/objects.txt /workspace/closure-tokens.txt > /workspace/objects-live.txt || true
               echo "closure: $(wc -l < /workspace/objects-live.txt) reachable of $(wc -l < /workspace/objects.txt) derived"
