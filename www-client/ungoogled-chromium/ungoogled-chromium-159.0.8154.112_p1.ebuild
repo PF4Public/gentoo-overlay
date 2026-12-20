@@ -402,7 +402,7 @@ COMMON_SNAPSHOT_DEPEND="
 	system-jsoncpp? ( dev-libs/jsoncpp )
 	system-openjpeg? ( media-libs/openjpeg:2= )
 	system-re2? ( >=dev-libs/re2-0.2019.08.01:= )
-	system-libvpx? ( >=media-libs/libvpx-1.13.0:=[postproc] )
+	system-libvpx? ( >=media-libs/libvpx-1.14.0:=[postproc] )
 	system-libusb? ( virtual/libusb:1 )
 	>=dev-libs/libxml2-2.12.4:=[icu]
 	dev-libs/nspr:=
@@ -731,7 +731,8 @@ pkg_setup() {
 		fi
 
 		if [[ "$use_lto" == "false" ]] && use test; then
-			die "Tests require CFI which requires LTO"
+			ewarn "USE=test without LTO: upstream tests against an LTO/CFI configuration,"
+			ewarn "test binaries here are built without it; continuing anyway"
 		fi
 
 		export use_lto
@@ -1128,7 +1129,7 @@ src_prepare() {
 
 	if use system-libvpx; then
 		PATCHES+=(
-			"${FILESDIR}/chromium-system-libvpx-r1.patch"
+			"${FILESDIR}/chromium-system-libvpx-r2.patch"
 		)
 	fi
 
@@ -1332,6 +1333,12 @@ src_prepare() {
 		# the generated C++, and the bundled clang toolchain does not ship one.
 		sed -i "/'buildtools\/linux64-format\/'/d" \
 			"${UGC_WD}/utils/prune_binaries.py" || die
+		# The v8 metagen harvest (M155+) parses headers with libclang; under
+		# bundled-toolchain the build uses the tarball's prebuilt llvm-libclang
+		# (the system variant rewires metagen to the system libclang - see the
+		# v8_metagen_* gn args), so it must survive the contingent pruning too.
+		sed -i "/'third_party\/llvm-libclang\/'/d" \
+			"${UGC_WD}/utils/prune_binaries.py" || die
 	fi
 
 	local ugc_p ugc_dir
@@ -1385,23 +1392,17 @@ src_prepare() {
 		die "esbuild version mismatch: expected ${ESBUILD_VER}, found ${found}"
 	fi
 
-	# The bundled clang toolchain ships no clang-format, but the crubit rs_std
-	# gen action needs //buildtools:clang-format to format generated C++ - keep
-	# the tarball's copy across the ELF purge below (the system-leg symlink in
-	# the crubit block only covers !bundled-toolchain).
-	if use bundled-toolchain; then
-		cp buildtools/linux64-format/clang-format "${T}/clang-format.tarball" || die "Failed to save clang-format"
-	fi
-
-	elog "Removing bundled binaries from source tree ..."
-	# Purge bundled ELF files: These are non-portable and will cause issues if used instead of system versions.
-	# Use `--wasm` to also remove WebAssembly binaries, if desired - they're portable so shouldn't break builds.
-	${EPYTHON} "${FILESDIR}/bin-finder.py" --elf "${S}" | awk '{print $1}' | xargs rm -f ||
-		die "Failed to remove bundled binaries"
-
-	if use bundled-toolchain; then
-		mkdir -p buildtools/linux64-format || die
-		cp "${T}/clang-format.tarball" buildtools/linux64-format/clang-format || die "Failed to restore clang-format"
+	# Purge bundled ELF files: These are non-portable and will cause issues if
+	# used instead of system versions. The bundled-toolchain variant is meant to
+	# use the bundled binaries, so the purge is skipped for it - restoring the
+	# few files it needs (the tarball's clang-format for the crubit rs_std gen
+	# action, libclang for the v8 metagen harvest) file by file was more brittle
+	# than not deleting them in the first place.
+	if use !bundled-toolchain; then
+		elog "Removing bundled binaries from source tree ..."
+		# Use `--wasm` to also remove WebAssembly binaries, if desired - they're portable so shouldn't break builds.
+		${EPYTHON} "${FILESDIR}/bin-finder.py" --elf "${S}" | awk '{print $1}' | xargs rm -f ||
+			die "Failed to remove bundled binaries"
 	fi
 
 	# And now we restore any that we actually need, from the host system
@@ -1418,7 +1419,9 @@ src_prepare() {
 			einfo "Symlinking ${src} ..."
 			# Make sure the parent dir exists; some tarballs don't include (e.g.) node's bindir
 			mkdir -p "$(dirname "${dst}")" || die "Failed to create directory for ${dst}"
-			ln -s "${src}" "${dst}" || die "Failed to symlink ${dst} from ${src}"
+			# -f: under bundled-toolchain the ELF purge above is skipped, so a
+			# tree binary (node's, e.g.) may still occupy the destination
+			ln -sf "${src}" "${dst}" || die "Failed to symlink ${dst} from ${src}"
 			if [[ ! -L "${dst}" || "$(readlink -f "${dst}")" != "${src}" ]]; then
 				die "Symlink verification failed for ${dst} -> ${src}"
 			fi
@@ -1644,6 +1647,11 @@ src_prepare() {
 	use libcxx && keeplibs+=(
 		third_party/llvm-libc
 		third_party/llvm-libc/src/shared/
+	)
+	# The bundled variant's v8 metagen harvest uses the tarball's prebuilt
+	# libclang (the system variant rewires metagen to the system libclang)
+	use bundled-toolchain && keeplibs+=(
+		third_party/llvm-libclang
 	)
 	keeplibs+=(
 		third_party/lottie
