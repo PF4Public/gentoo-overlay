@@ -227,10 +227,11 @@ jobs:
           assets=$(gh release view "$release" --json assets --jq '.assets[].name' 2>/dev/null || true)
           if [[ -n "$assets" ]]; then
             # this variant's binary is already published: do not even build
-            if grep -qx "$bin" <<< "$assets"; then skip=true; fi
+            # (a split debug tarball published its parts, first one <bin>.00)
+            if grep -qx "$bin" <<< "$assets" || grep -qx "${bin}.00" <<< "$assets"; then skip=true; fi
             # the other variant is present: this run adds a second binary, so
             # the -bin ebuild gets the debug USE flag to tell them apart
-            if grep -qx "$other" <<< "$assets"; then two_binary=true; fi
+            if grep -qx "$other" <<< "$assets" || grep -qx "${other}.00" <<< "$assets"; then two_binary=true; fi
           fi
           echo "skip=${skip}" >> "$GITHUB_OUTPUT"
           echo "bin=${bin}" >> "$GITHUB_OUTPUT"
@@ -344,6 +345,7 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
           debug: ${{ needs.resolve.outputs.debug }}
+          split-debug-assets: 'true'
           job: 1
 
   build-2:
@@ -378,6 +380,7 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
           debug: ${{ needs.resolve.outputs.debug }}
+          split-debug-assets: 'true'
           job: 2
 
   build-3:
@@ -412,6 +415,7 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
           debug: ${{ needs.resolve.outputs.debug }}
+          split-debug-assets: 'true'
           job: 3
 
   build-4:
@@ -446,6 +450,7 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
           debug: ${{ needs.resolve.outputs.debug }}
+          split-debug-assets: 'true'
           job: 4
 
   build-5:
@@ -480,6 +485,7 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
           debug: ${{ needs.resolve.outputs.debug }}
+          split-debug-assets: 'true'
           job: 5
 
   build-6:
@@ -514,6 +520,7 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
           debug: ${{ needs.resolve.outputs.debug }}
+          split-debug-assets: 'true'
           job: 6
 
   build-7:
@@ -548,6 +555,7 @@ jobs:
           build-timeout: ${{ env.BUILD_TIMEOUT }}
           extra-gn: ${{ env.EXTRA_GN }}
           debug: ${{ needs.resolve.outputs.debug }}
+          split-debug-assets: 'true'
           job: 7
 
   # USE-variant builds, moved here from the deleted cromite test workflow:
@@ -639,21 +647,30 @@ jobs:
         run: |
           set -euo pipefail
           release="cromite/${PV}"
+          # a split debug tarball is published as its parts (<BIN>.00,
+          # <BIN>.01, ...; GitHub's 2 GiB per-asset cap), everything else as
+          # the single tarball
+          files=(release/"${BIN}")
+          if compgen -G "release/${BIN}.??" > /dev/null; then
+            files=()
+            while IFS= read -r p; do files+=("$p"); done < <(compgen -G "release/${BIN}.??" | sort)
+          fi
+          first="${files[0]#release/}"
           if gh release view "$release" >/dev/null 2>&1; then
             # the release exists: add this variant's binary unless a
             # concurrent run published it while this one built
-            if gh release view "$release" --json assets --jq '.assets[].name' | grep -qx "$BIN"; then
-              echo "${BIN} already present in ${release}, nothing to upload"
+            if gh release view "$release" --json assets --jq '.assets[].name' | grep -qx "$first"; then
+              echo "${first} already present in ${release}, nothing to upload"
             else
-              echo "uploading ${BIN} to ${release}"
-              gh release upload "$release" "release/${BIN}"
+              echo "uploading ${files[*]} to ${release}"
+              gh release upload "$release" "${files[@]}"
             fi
           else
-            echo "creating ${release} with ${BIN}"
+            echo "creating ${release} with ${files[*]}"
             gh release create "$release" \
               --title "$PV" \
               --notes "cromite ${PV}, built by the ${GITHUB_SHA:0:7} release workflow" \
-              "release/${BIN}"
+              "${files[@]}"
           fi
 
       - name: Bump -bin ebuild
@@ -681,16 +698,25 @@ jobs:
           # the release carries both variants (see the script for the cases)
           bash .github/scripts/rewrite-bin-ebuild.sh "$target" "$BIN" "$TWO_BINARY"
 
-          # manifest entries (manifest2 format; no EBUILD entry is needed)
+          # manifest entries (manifest2 format; no EBUILD entry is needed) -
+          # one DIST per published file: the single tarball, or each part of
+          # a split debug tarball
           manifest="${dir}/Manifest"
           [[ -f "$manifest" ]] || : > "$manifest"
-          dname="${pn}-${pv}-${BIN}"
-          if ! grep -q "^DIST ${dname//./\\.} " "$manifest"; then
-            b2=$(b2sum "release/${BIN}" | awk '{print $1}')
-            s5=$(sha512sum "release/${BIN}" | awk '{print $1}')
-            sz=$(stat -c%s "release/${BIN}")
-            echo "DIST ${dname} ${sz} BLAKE2B ${b2} SHA512 ${s5}" >> "$manifest"
+          files=(release/"${BIN}")
+          if compgen -G "release/${BIN}.??" > /dev/null; then
+            files=()
+            while IFS= read -r p; do files+=("$p"); done < <(compgen -G "release/${BIN}.??" | sort)
           fi
+          for f in "${files[@]}"; do
+            dname="${pn}-${pv}-$(basename "${f}")"
+            if ! grep -q "^DIST ${dname//./\\.} " "$manifest"; then
+              b2=$(b2sum "${f}" | awk '{print $1}')
+              s5=$(sha512sum "${f}" | awk '{print $1}')
+              sz=$(stat -c%s "${f}")
+              echo "DIST ${dname} ${sz} BLAKE2B ${b2} SHA512 ${s5}" >> "$manifest"
+            fi
+          done
           git status --short
 
       - name: Commit and push
