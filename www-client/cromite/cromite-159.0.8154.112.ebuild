@@ -487,7 +487,6 @@ RDEPEND="${COMMON_DEPEND}
 	)
 	!override-data-dir? (
 		!www-client/chromium:${SLOT}
-		!www-client/ungoogled-chromium-bin
 		!www-client/ungoogled-chromium:${SLOT}[-override-data-dir]
 	)
 "
