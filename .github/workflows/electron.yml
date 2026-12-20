@@ -903,7 +903,17 @@ jobs:
           docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
             ninja -C out/Release -t targets all > all-targets.txt 2>/dev/null || true
           sed 's|:.*$||' all-targets.txt | sort -u > target-names.txt
-          grep -F -x -f expected-objects.txt target-names.txt > objects.txt
+          # The step shell runs with -e: a bare no-match grep (legitimate when
+          # every touched file's gn output dir deviates from its source dir, or
+          # the targets scan came back empty) would kill the step before the
+          # graceful "no objects derived" verdict below - hence || true plus a
+          # diagnostic line telling an empty scan apart from a zero intersection.
+          grep -F -x -f expected-objects.txt target-names.txt > objects.txt || true
+          echo "targets scan: all-targets=$(wc -l < all-targets.txt) names=$(wc -l < target-names.txt) expected=$(wc -l < expected-objects.txt) matched=$(wc -l < objects.txt)"
+          if [[ ! -s objects.txt && -s target-names.txt ]]; then
+            echo "sample target names: $(head -3 target-names.txt | tr '\n' ' ')"
+            echo "sample expected: $(head -3 expected-objects.txt | tr '\n' ' ')"
+          fi
           echo "object targets: $(wc -l < objects.txt) of $(wc -l < expected-objects.txt) expected"
           if [[ ! -s objects.txt ]]; then
             echo "no objects derived - nothing to probe" >&2
