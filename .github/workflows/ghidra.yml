@@ -45,6 +45,7 @@ jobs:
     needs: filter
     if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true'
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental || false }}
     # two cold full builds in one job (release + live), each re-fetching the
     # maven dependencies into a fresh gradle user home; 120 is too tight for
     # that (the workflow had no runs to calibrate against)
@@ -64,6 +65,14 @@ jobs:
             mask: 'virtual/jdk:27'
           - jdk: '27'
             mask: ''
+            # experimental until the CI image's portage pin carries
+            # gradle-bin >= 9.8: the pinned tree (PORTAGE_TAG=20261130)
+            # tops out at gradle-bin-9.7.0, which cannot RUN on JVM 27
+            # ("Unsupported class file major version 71", run 50660070533);
+            # running Gradle on JVM 27 needs gradle >= 9.8.0. Promote to a
+            # hard gate once ci-image-check moves the pin to a cut that
+            # carries gradle-bin-9.8.x.
+            experimental: true
     env:
       JAVA_PKG_FORCE_VM: openjdk-bin-${{ matrix.jdk }}
     steps:
