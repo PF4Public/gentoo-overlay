@@ -1032,9 +1032,9 @@ jobs:
           # shows real build errors (a failed test phase counts as one, since
           # portage's "failed (test phase):" line is otherwise not a build marker),
           # not whether it finished within the window
-          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |failed \(test phase\):' build.log; then
+          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log; then
             echo "build errors found (rc=${rc}) — marking red" >&2
-            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |failed \(test phase\):' build.log | tail -25 >&2
+            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log | tail -25 >&2
             exit 1
           fi
           echo "rc=${rc} with no build errors in the log — slow but healthy, marking green"
@@ -1051,8 +1051,8 @@ jobs:
   # tier 3 - test: the test USE variant promoted out of the probe matrix
   # into its own gated tier - runs after the full build completed, with
   # FEATURES=test so portage executes the ebuild's src_test (base_unittests
-  # is built into the same emerge; the verdict grep counts portage's
-  # "failed (test phase):" as an error marker). Still bounded by a window
+  # is built into the same emerge; the verdict grep counts any portage
+  # "ERROR: ... failed (<phase>):" as an error marker). Still bounded by a window
   # like the probes: a full USE=test build outgrows any single window, so
   # an incomplete-but-clean log is a green with a warning; reusing the
   # chain's build state or a test-enabled chain is the future upgrade.
@@ -1117,9 +1117,9 @@ jobs:
           fi
           # rc != 0: timed out (124) or errored - the verdict is whether the
           # log shows real build/test errors, not whether it finished
-          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |failed \(test phase\):' build.log; then
+          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log; then
             echo "build/test errors found (rc=${rc}) — marking red" >&2
-            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |failed \(test phase\):' build.log | tail -25 >&2
+            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log | tail -25 >&2
             exit 1
           fi
           echo "::warning::test run incomplete at the window - no error markers found in what ran"
