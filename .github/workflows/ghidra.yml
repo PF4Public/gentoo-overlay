@@ -45,7 +45,27 @@ jobs:
     needs: filter
     if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # two cold full builds in one job (release + live), each re-fetching the
+    # maven dependencies into a fresh gradle user home; 120 is too tight for
+    # that (the workflow had no runs to calibrate against)
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        # the build-JDK dimension: 25 = the floor (application.java.min),
+        # 27 = the cap (the highest JVM Gradle can run on, and what the
+        # resolver picks while virtual/jdk-28 is unkeyworded).
+        # JAVA_PKG_FORCE_VM pins the eclass VM selection to that slot's
+        # openjdk-bin handle; the mask keeps the resolver from picking another
+        # slot even if the force does not propagate into the container (a
+        # leaked force would otherwise silently retest the resolver's pick).
+        include:
+          - jdk: '25'
+            mask: 'virtual/jdk:27'
+          - jdk: '27'
+            mask: ''
+    env:
+      JAVA_PKG_FORCE_VM: openjdk-bin-${{ matrix.jdk }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -94,6 +114,30 @@ jobs:
         with:
           accept-keywords: dev-util/ghidra *
 
+      - name: Pin build JDK
+        if: steps.atoms.outputs.atoms != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          # mask the slots this matrix entry must not resolve to, then install
+          # the target JDK explicitly so its java-config handle (forced via
+          # JAVA_PKG_FORCE_VM in the Build step) definitely exists. openjdk-bin
+          # is emerged directly because virtual/jdk's RDEPEND || could pick the
+          # source openjdk instead, whose handle differs.
+          if [[ -n '${{ matrix.mask }}' ]]; then
+            printf '%s\n' '${{ matrix.mask }}' | docker exec -i gentoo bash -c '
+              f=/etc/portage/package.mask
+              if [[ -d "$f" ]]; then
+                cat >> "$f/ci-jdk-matrix"
+              else
+                cat >> "$f"
+              fi
+            '
+          fi
+          docker exec gentoo emerge --getbinpkg --autounmask --autounmask-write --autounmask-continue -v1 \
+            "dev-java/openjdk-bin:${{ matrix.jdk }}"
+          docker exec gentoo java-config -L
+
       - name: Build
         if: steps.atoms.outputs.atoms != ''
         shell: bash
@@ -107,7 +151,10 @@ jobs:
           while IFS= read -r atom; do
             [[ -n "$atom" ]] || continue
             echo "building: $atom"
-            docker exec gentoo \
+            # -e JAVA_PKG_FORCE_VM (bare) forwards the job env into the
+            # container: java-pkg_switch-vm then builds on the matrix JDK
+            # instead of the resolver's pick
+            docker exec -e JAVA_PKG_FORCE_VM gentoo \
               emerge --getbinpkg --buildpkg-exclude "$atom" \
               --autounmask --autounmask-write --autounmask-continue -v1 \
               "$atom" 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
