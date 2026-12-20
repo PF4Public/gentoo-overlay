@@ -768,11 +768,17 @@ jobs:
   # untouched consumers (that needs the full build, tier 2). The derivation takes every
   # .patch under files/ - a superset of what the ebuild applies under
   # the base USE (stale version-pinned ones included; their wasted
-  # compiles are clean by construction). gn's object naming mirrors the
-  # source path by default (obj/<dir>/<base>.o), so the expected object is
-  # derived per touched file and matched exactly - a basename regex would
-  # collide generic names into unrelated targets whose inputs pruned areas
-  # leave dangling (the grpc/upb common.o case).
+  # compiles are clean by construction). The object set is derived in two
+  # passes: an exact obj/<srcdir>/<base>.o match against the ninja target
+  # scan first (cheap, but gn's output dirs deviate from source dirs -
+  # obj/chrome/browser/core/about_flags.o for chrome/browser/about_flags.cc,
+  # the per-target ninja files carry target_out_dir - so on its own it misses
+  # nearly everything), then a fallback over scan names whose final component
+  # is a touched basename, each validated via `ninja -t query`: kept only
+  # when its block's inputs include a touched source. That input validation
+  # is what keeps a bare basename regex from colliding generic names into
+  # unrelated targets whose inputs pruned areas leave dangling (the grpc/upb
+  # common.o case - its input is common.c, never a touched .cc).
   # The compile runs raw ninja, outside portage's phase environment, so
   # ccache is not wired - and cannot help: every probed object is a
   # patched source, a guaranteed miss in the chain-warmed cache.
