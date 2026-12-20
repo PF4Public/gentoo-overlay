@@ -978,6 +978,14 @@ jobs:
               for d in /usr/lib/llvm/*/bin /usr/x86_64-pc-linux-gnu/bin; do
                 [[ -d "$d" ]] && export PATH="$d:$PATH"
               done
+              # The ebuild phase environment also exports runtime vars the
+              # ninja actions consume: RUSTC_BOOTSTRAP=1 (src_configure
+              # exports it for the build - the rust split-LTO-unit actions
+              # need it and rustc refuses the unstable flags without it) and
+              # the deliberately emptied PYTHONPATH / PKG_CONFIG_PATH.
+              export RUSTC_BOOTSTRAP=1
+              export PYTHONPATH=
+              export PKG_CONFIG_PATH=
               tool=$(ninja -C out/Release -t rules 2>/dev/null | grep -m1 -oE "x86_64-pc-linux-gnu-clang\+\+-[0-9]+")
               echo "toolchain: tool=${tool:-none} resolved=$(command -v "${tool:-__none__}" 2>/dev/null || echo NOT-FOUND)"
               ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects.txt)
