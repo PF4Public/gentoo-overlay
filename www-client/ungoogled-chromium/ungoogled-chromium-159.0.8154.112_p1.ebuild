@@ -1335,6 +1335,17 @@ src_prepare() {
 			"${UGC_WD}/utils/prune_binaries.py" || die
 	fi
 
+	if use test; then
+		# src_unpack extracts the test fonts into third_party/test_fonts/test_fonts,
+		# which is a CONTINGENT_PATHS entry of prune_binaries.py: without this the
+		# prune deletes the directory right after unpacking it, and the use-test
+		# keeplibs entry for it then trips remove_bundled_libraries.py's
+		# stale-exclusion check (prepare dies: "third_party/test_fonts/test_fonts
+		# does not exist" - the test job's prepare failure of run 50646369175).
+		sed -i "/'third_party\/test_fonts\/test_fonts\/'/d" \
+			"${UGC_WD}/utils/prune_binaries.py" || die
+	fi
+
 	local ugc_p ugc_dir
 	for p in "${ugc_unneeded[@]}"; do
 		einfo "Removing ${p}.patch"
