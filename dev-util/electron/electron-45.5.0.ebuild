@@ -1081,6 +1081,14 @@ print("kept %d of %d pruning entries" % (len(present), len(lines)))
 			eend $? || die
 		fi
 
+		if use test; then
+			# prune would delete the just-unpacked test fonts, and the
+			# use-test keeplibs block then trips remove_bundled_libraries
+			# stale-exclusion check; drop the contingent entry to keep them
+			sed -i "\!third_party/test_fonts/test_fonts!d" \
+				"${UGC_WD}/utils/prune_binaries.py" || die
+		fi
+
 		ebegin "Pruning binaries"
 		"${UGC_WD}/utils/prune_binaries.py" -q . "${UGC_WD}/pruning.list"
 		eend $? || die
