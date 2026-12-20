@@ -56,6 +56,25 @@ PATCHES=( "${FILESDIR}/remove-sun-awt-appcontext-uses.patch" )
 pkg_setup() {
 	java-pkg-2_pkg_setup
 	python-any-r1_pkg_setup
+	# Gradle must be able to RUN on the JVM java-pkg_init selected: JVM 27
+	# needs gradle >= 9.8 (older Gradle dies with "Unsupported class file
+	# major version 71"); the >= 9.1 BDEPEND floor only covers JVM <= 26,
+	# and dep syntax cannot condition a floor on another package's resolved
+	# slot, so enforce the pairing here instead of failing mid-compile.
+	local jvm_major gver gm gn
+	jvm_major=$("${JAVA_HOME}"/bin/java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -n 1)
+	if (( ${jvm_major:-0} >= 27 )); then
+		gver=$(gradle --version 2>/dev/null | sed -n 's/^Gradle \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1)
+		if [[ -z ${gver} ]]; then
+			die "gradle --version failed on JVM ${jvm_major}; gradle >= 9.8 is required to run on it"
+		fi
+		gm=${gver%%.*}
+		gn=${gver#*.}
+		gn=${gn%%.*}
+		if (( gm < 9 || ( gm == 9 && gn < 8 ) )); then
+			die "gradle ${gver} cannot run on JVM ${jvm_major}; gradle >= 9.8 is required"
+		fi
+	fi
 }
 
 # call the eclass function directly, not `default`: default would run the
