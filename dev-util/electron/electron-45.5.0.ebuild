@@ -1845,7 +1845,10 @@ src_configure() {
 		strip-flags
 		# Debug info section overflows without component build
 		# Prevent linker from running out of address space, bug #471810 .
-		filter-flags "-g*"
+		# USE=debug keeps the user's -g*: the gn-side symbol configs are empty
+		# (cr156-compiler.patch - Gentoo flags rule), so the portage -g* flags
+		# are the symbol source for debug builds.
+		use !debug && filter-flags "-g*"
 		# 949123: Several multimedia components explicitly build with specific CFLAGS and
 		# use runtime detection to enable optimisations; unfortunately any of our CFLAGS are suffixed
 		# to the end of the command line, which causes build failures.
