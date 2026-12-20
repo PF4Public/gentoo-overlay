@@ -41,7 +41,7 @@ CHROMIUM_LANGS="af am ar as az be bg bn bs ca cs cy da de el en-GB es es-419 et 
 	nb ne nl or pa pl pt-BR pt-PT ro ru si sk sl sq sr sr-Latn sv sw ta te th tr uk ur uz
 	vi zh-CN zh-HK zh-TW zu"
 
-CROMITE_COMMIT_ID="2ac081440f834a636e27a76e6d3ef2536a0c6063"
+CROMITE_COMMIT_ID="8c195ecf7125428fc7acf9f85f8933cf3d25dd82"
 # CROMITE_PR_COMMITS=(
 # 	8a749421011cf10f461bdd5619a0bfda6a4ae0f7
 # )
@@ -386,7 +386,7 @@ COMMON_SNAPSHOT_DEPEND="
 	system-jsoncpp? ( dev-libs/jsoncpp )
 	system-openjpeg? ( media-libs/openjpeg:2= )
 	system-re2? ( >=dev-libs/re2-0.2019.08.01:= )
-	system-libvpx? ( >=media-libs/libvpx-1.13.0:=[postproc] )
+	system-libvpx? ( >=media-libs/libvpx-1.14.0:=[postproc] )
 	system-libusb? ( virtual/libusb:1 )
 	dev-util/patchutils
 	>=dev-libs/libxml2-2.12.4:=[icu]
@@ -1145,7 +1145,7 @@ src_prepare() {
 
 	if use system-libvpx; then
 		PATCHES+=(
-			"${FILESDIR}/chromium-system-libvpx-r1.patch"
+			"${FILESDIR}/chromium-system-libvpx-r2.patch"
 		)
 	fi
 
@@ -1278,25 +1278,17 @@ src_prepare() {
 		die "esbuild version mismatch: expected ${ESBUILD_VER}, found ${found}"
 	fi
 
-	if use bundled-toolchain; then
-		# The bundled clang ships no clang-format, and the crubit rs_std gen action
-		# executes it for real - stash the tarball's copy across the ELF purge below
-		# (system-toolchain legs symlink it from the llvm slot instead).
-		local bundled_clang_format="${S}/buildtools/linux64-format/clang-format"
-		if [[ -f "${bundled_clang_format}" ]]; then
-			cp -a "${bundled_clang_format}" "${T}/clang-format.bundled" || die "Failed to stash bundled clang-format"
-		fi
-	fi
-
-	elog "Removing bundled binaries from source tree ..."
-	# Purge bundled ELF files: These are non-portable and will cause issues if used instead of system versions.
-	# Use `--wasm` to also remove WebAssembly binaries, if desired - they're portable so shouldn't break builds.
-	${EPYTHON} "${FILESDIR}/bin-finder.py" --elf "${S}" | awk '{print $1}' | xargs rm -f ||
-		die "Failed to remove bundled binaries"
-
-	if use bundled-toolchain && [[ -f "${T}/clang-format.bundled" ]]; then
-		install -m755 "${T}/clang-format.bundled" "${S}/buildtools/linux64-format/clang-format" ||
-			die "Failed to restore bundled clang-format"
+	# Purge bundled ELF files: These are non-portable and will cause issues if
+	# used instead of system versions. The bundled-toolchain variant is meant to
+	# use the bundled binaries, so the purge is skipped for it - restoring the
+	# few files it needs (the tarball's clang-format for the crubit rs_std gen
+	# action, say) file by file was more brittle than not deleting them in the
+	# first place.
+	if use !bundled-toolchain; then
+		elog "Removing bundled binaries from source tree ..."
+		# Use `--wasm` to also remove WebAssembly binaries, if desired - they're portable so shouldn't break builds.
+		${EPYTHON} "${FILESDIR}/bin-finder.py" --elf "${S}" | awk '{print $1}' | xargs rm -f ||
+			die "Failed to remove bundled binaries"
 	fi
 
 	# And now we restore any that we actually need, from the host system
@@ -1313,7 +1305,9 @@ src_prepare() {
 			einfo "Symlinking ${src} ..."
 			# Make sure the parent dir exists; some tarballs don't include (e.g.) node's bindir
 			mkdir -p "$(dirname "${dst}")" || die "Failed to create directory for ${dst}"
-			ln -s "${src}" "${dst}" || die "Failed to symlink ${dst} from ${src}"
+			# -f: under bundled-toolchain the ELF purge above is skipped, so a
+			# tree binary (node's, e.g.) may still occupy the destination
+			ln -sf "${src}" "${dst}" || die "Failed to symlink ${dst} from ${src}"
 			if [[ ! -L "${dst}" || "$(readlink -f "${dst}")" != "${src}" ]]; then
 				die "Symlink verification failed for ${dst} -> ${src}"
 			fi
@@ -1907,7 +1901,10 @@ src_configure() {
 		strip-flags
 		# Debug info section overflows without component build
 		# Prevent linker from running out of address space, bug #471810 .
-		filter-flags "-g*"
+		# USE=debug keeps the user's -g*: the gn-side symbol configs are empty
+		# (cr159-compiler.patch - Gentoo flags rule), so the portage -g* flags
+		# are the symbol source for debug builds.
+		use !debug && filter-flags "-g*"
 		# 949123: Several multimedia components explicitly build with specific CFLAGS and
 		# use runtime detection to enable optimisations; unfortunately any of our CFLAGS are suffixed
 		# to the end of the command line, which causes build failures.
