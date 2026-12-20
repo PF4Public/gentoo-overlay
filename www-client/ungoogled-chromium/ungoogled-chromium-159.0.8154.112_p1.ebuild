@@ -2020,7 +2020,11 @@ src_configure() {
 		strip-flags
 		# Debug info section overflows without component build
 		# Prevent linker from running out of address space, bug #471810 .
-		filter-flags "-g*"
+		# USE=debug is exempt: the user's make.conf -ggdb3 is the sole symbol
+		# source for debug builds (the gn-side symbol configs are emptied by
+		# cr159-compiler.patch; the unbundle toolchain bakes the portage flags
+		# into every rule), so filtering -g* would strip what the build needs.
+		use !debug && filter-flags "-g*"
 		# 949123: Several multimedia components explicitly build with specific CFLAGS and
 		# use runtime detection to enable optimisations; unfortunately any of our CFLAGS are suffixed
 		# to the end of the command line, which causes build failures.
