@@ -898,7 +898,7 @@ jobs:
           # dangling (the grpc/upb common.o case) - the ninja scan then dies
           # on a missing input for an object nobody asked for. Targets whose
           # gn output dir deviates from the source dir miss the exact match and
-          # are picked up by the build.ninja-validated fallback below.
+          # are picked up by the ninja-query-validated fallback below.
           sed 's|\.cc$|.o|; s|^|obj/|' touched-cc.txt | sort -u > expected-objects.txt
           docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
             ninja -C out/Release -t targets all > all-targets.txt 2>/dev/null || true
@@ -922,19 +922,32 @@ jobs:
             echo "about_flags raw line:"
             grep -m1 'about_flags' all-targets.txt | cat -A || true
           fi
-          # Zero-match fallback: grep build.ninja's build statements for the
-          # touched basenames and keep only the ones whose statement references
-          # a touched source (the ../../ prefix is how ninja rebases paths
-          # relative to out/Release). Validation by the actual compile input
-          # works regardless of where gn placed the object, and it excludes
-          # basename collisions like upb's common.o - whose statement references
-          # common.c, never a touched .cc.
+          # Zero-match fallback: the scan itself is sound (the diagnostics above
+          # show obj/ names and the about_flags target), but gn's object dirs
+          # deviate from source dirs (obj/chrome/browser/core/about_flags.o for
+          # chrome/browser/about_flags.cc), so the exact srcdir->obj mapping
+          # misses everything - and the manifest's build statements are not in
+          # the top-level build.ninja either (the grep there matched nothing).
+          # Layout-agnostic instead: candidates = scan names whose final
+          # component is a touched basename; validation = `ninja -t query` in
+          # batches (reads the loaded manifest regardless of file layout),
+          # keeping the blocks whose inputs include a touched source (../../ =
+          # out-dir-relative rebase). That validation is what excludes
+          # upb-style basename collisions: the decoy's input is common.c, never
+          # a touched .cc.
           if [[ ! -s objects.txt ]]; then
             docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
               bash -c 'set -uo pipefail
                 pat=$(sed "s|.*/||; s|\.cc$||" /workspace/touched-cc.txt | paste -sd"|" -)
+                grep -E "(^|/)(${pat})\.o\$" /workspace/target-names.txt > /workspace/candidates.txt || true
+                echo "fallback candidates: $(wc -l < /workspace/candidates.txt)"
                 sed "s|^|../../|" /workspace/touched-cc.txt | sort -u > /workspace/touched-prefixed.txt
-                grep -E "^build obj/([^ ]*/)?(${pat})\.o: " out/Release/build.ninja | grep -F -f /workspace/touched-prefixed.txt | awk "{print \$2}" | tr -d ":" | sort -u > /workspace/objects.txt || true
+                xargs -a /workspace/candidates.txt -r -n 200 ninja -C out/Release -t query 2>/dev/null > /workspace/query-out.txt
+                awk "
+                  FNR == NR { touched[\$0] = 1; next }
+                  /^[^ ]/ { target = \$0; sub(/:\$/, \"\", target); keep = 0; next }
+                  !keep { line = \$0; sub(/^ +/, \"\", line); if (line in touched) { keep = 1; print target } }
+                " /workspace/touched-prefixed.txt /workspace/query-out.txt | sort -u > /workspace/objects.txt || true
                 echo "fallback objects: $(wc -l < /workspace/objects.txt)"
               ' || true
           fi
