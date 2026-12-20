@@ -1333,12 +1333,6 @@ src_prepare() {
 		# the generated C++, and the bundled clang toolchain does not ship one.
 		sed -i "/'buildtools\/linux64-format\/'/d" \
 			"${UGC_WD}/utils/prune_binaries.py" || die
-		# The v8 metagen harvest (M155+) parses headers with libclang; under
-		# bundled-toolchain the build uses the tarball's prebuilt llvm-libclang
-		# (the system variant rewires metagen to the system libclang - see the
-		# v8_metagen_* gn args), so it must survive the contingent pruning too.
-		sed -i "/'third_party\/llvm-libclang\/'/d" \
-			"${UGC_WD}/utils/prune_binaries.py" || die
 	fi
 
 	local ugc_p ugc_dir
@@ -1396,8 +1390,8 @@ src_prepare() {
 	# used instead of system versions. The bundled-toolchain variant is meant to
 	# use the bundled binaries, so the purge is skipped for it - restoring the
 	# few files it needs (the tarball's clang-format for the crubit rs_std gen
-	# action, libclang for the v8 metagen harvest) file by file was more brittle
-	# than not deleting them in the first place.
+	# action, say) file by file was more brittle than not deleting them in the
+	# first place.
 	if use !bundled-toolchain; then
 		elog "Removing bundled binaries from source tree ..."
 		# Use `--wasm` to also remove WebAssembly binaries, if desired - they're portable so shouldn't break builds.
@@ -1647,11 +1641,6 @@ src_prepare() {
 	use libcxx && keeplibs+=(
 		third_party/llvm-libc
 		third_party/llvm-libc/src/shared/
-	)
-	# The bundled variant's v8 metagen harvest uses the tarball's prebuilt
-	# libclang (the system variant rewires metagen to the system libclang)
-	use bundled-toolchain && keeplibs+=(
-		third_party/llvm-libclang
 	)
 	keeplibs+=(
 		third_party/lottie
