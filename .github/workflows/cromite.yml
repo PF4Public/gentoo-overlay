@@ -892,22 +892,46 @@ jobs:
           # targets whose inputs pruned or unbundled-away areas leave
           # dangling (the grpc/upb common.o case) - the ninja scan then dies
           # on a missing input for an object nobody asked for. Targets whose
-          # gn output dir deviates from the source dir are not probed - the
-          # accepted trade; the chain build remains the verdict for them.
+          # gn output dir deviates from the source dir miss the exact match and
+          # are picked up by the build.ninja-validated fallback below.
           sed 's|\.cc$|.o|; s|^|obj/|' touched-cc.txt | sort -u > expected-objects.txt
           docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
             ninja -C out/Release -t targets all > all-targets.txt 2>/dev/null || true
           sed 's|:.*$||' all-targets.txt | sort -u > target-names.txt
-          # The step shell runs with -e: a bare no-match grep (legitimate when
-          # every touched file's gn output dir deviates from its source dir, or
-          # the targets scan came back empty) would kill the step before the
-          # graceful "no objects derived" verdict below - hence || true plus a
-          # diagnostic line telling an empty scan apart from a zero intersection.
+          # The step shell runs with -e: a bare no-match grep would kill the
+          # step before the graceful "no objects derived" verdict below - hence
+          # || true, plus diagnostics that capture the bytes a zero-match needs:
+          # whether the scan carries obj/ names at all, and what the raw lines
+          # (and the about_flags probe line) actually look like.
           grep -F -x -f expected-objects.txt target-names.txt > objects.txt || true
           echo "targets scan: all-targets=$(wc -l < all-targets.txt) names=$(wc -l < target-names.txt) expected=$(wc -l < expected-objects.txt) matched=$(wc -l < objects.txt)"
-          if [[ ! -s objects.txt && -s target-names.txt ]]; then
-            echo "sample target names: $(head -3 target-names.txt | tr '\n' ' ')"
-            echo "sample expected: $(head -3 expected-objects.txt | tr '\n' ' ')"
+          echo "obj-names in names: $(grep -c '^obj/' target-names.txt || true)"
+          echo "about_flags in raw scan: $(grep -c 'about_flags' all-targets.txt || true)"
+          if [[ ! -s objects.txt ]]; then
+            echo "raw scan head:"
+            head -2 all-targets.txt | cat -A
+            echo "obj sample from names:"
+            grep -m3 '^obj/' target-names.txt | cat -A || true
+            echo "expected head:"
+            head -3 expected-objects.txt | cat -A
+            echo "about_flags raw line:"
+            grep -m1 'about_flags' all-targets.txt | cat -A || true
+          fi
+          # Zero-match fallback: grep build.ninja's build statements for the
+          # touched basenames and keep only the ones whose statement references
+          # a touched source (the ../../ prefix is how ninja rebases paths
+          # relative to out/Release). Validation by the actual compile input
+          # works regardless of where gn placed the object, and it excludes
+          # basename collisions like upb's common.o - whose statement references
+          # common.c, never a touched .cc.
+          if [[ ! -s objects.txt ]]; then
+            docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
+              bash -c 'set -uo pipefail
+                pat=$(sed "s|.*/||; s|\.cc$||" /workspace/touched-cc.txt | paste -sd"|" -)
+                sed "s|^|../../|" /workspace/touched-cc.txt | sort -u > /workspace/touched-prefixed.txt
+                grep -E "^build obj/([^ ]*/)?(${pat})\.o: " out/Release/build.ninja | grep -F -f /workspace/touched-prefixed.txt | awk "{print \$2}" | tr -d ":" | sort -u > /workspace/objects.txt || true
+                echo "fallback objects: $(wc -l < /workspace/objects.txt)"
+              ' || true
           fi
           echo "object targets: $(wc -l < objects.txt) of $(wc -l < expected-objects.txt) expected"
           if [[ ! -s objects.txt ]]; then
