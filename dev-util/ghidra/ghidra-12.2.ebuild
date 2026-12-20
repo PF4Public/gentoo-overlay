@@ -58,8 +58,11 @@ pkg_setup() {
 	python-any-r1_pkg_setup
 }
 
+# call the eclass function directly, not `default`: default would run the
+# EAPI 8 src_prepare default, which applies PATCHES itself, and the explicit
+# eapply below would then fail applying the patch a second time
 src_prepare() {
-	default
+	java-pkg-2_src_prepare
 	eapply "${PATCHES[@]}"
 }
 
