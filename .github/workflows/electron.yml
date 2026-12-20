@@ -959,7 +959,23 @@ jobs:
           # -k0 so one broken file does not hide the others; the window
           # ends the run, the verdict below still reads the log
           timeout -k 60s 180m docker exec -w "${{ needs.resolve.outputs.src-dir }}" gentoo \
-            bash -c 'ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects.txt)' \
+            bash -c '
+              # The bare exec lacks the portage build environment PATH: the
+              # ninja rules bake in the CHOST-prefixed slot-suffixed compiler
+              # names the ebuild exported as CC/CXX, and those wrappers live
+              # in the llvm slot bin dirs - outside the docker default PATH,
+              # which is why only this hand-rolled ninja invocation hit the
+              # 127s (the portage-driven phases resolve them themselves).
+              # Prepend the slot dirs + the CHOST bin dir + the profile, and
+              # echo where the tool resolved for the next run to read.
+              [[ -r /etc/profile ]] && . /etc/profile
+              for d in /usr/lib/llvm/*/bin /usr/x86_64-pc-linux-gnu/bin; do
+                [[ -d "$d" ]] && export PATH="$d:$PATH"
+              done
+              tool=$(ninja -C out/Release -t rules 2>/dev/null | grep -m1 -oE "x86_64-pc-linux-gnu-clang\+\+-[0-9]+")
+              echo "toolchain: tool=${tool:-none} resolved=$(command -v "${tool:-__none__}" 2>/dev/null || echo NOT-FOUND)"
+              ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects.txt)
+            ' \
             2>&1 | tee -a selective.log || rc=${PIPESTATUS[0]}
           if [[ $rc -eq 0 ]]; then
             echo "selective build clean"
