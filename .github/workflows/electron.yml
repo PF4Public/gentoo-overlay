@@ -790,7 +790,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     name: selective build (electron)
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v7

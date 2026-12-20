@@ -673,17 +673,17 @@ jobs:
           - use: "cromite"
             experimental: true
           - use: "-official"
-            experimental: true
+            experimental: false
           - use: "-libcxx"
             experimental: true
           - use: "-vaapi system-libvpx system-av1"
-            experimental: true
+            experimental: false
           - use: "system-jsoncpp system-abseil-cpp"
             experimental: true
           - use: "bundled-toolchain"
             experimental: true
           - use: "cfi thinlto"
-            experimental: true
+            experimental: false
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -795,7 +795,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     name: selective build (cromite)
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1044,17 +1043,17 @@ jobs:
           - use: "cromite"
             experimental: true
           - use: "-official"
-            experimental: true
+            experimental: false
           - use: "-libcxx"
             experimental: true
           - use: "-vaapi system-libvpx system-av1"
-            experimental: true
+            experimental: false
           - use: "system-jsoncpp system-abseil-cpp"
             experimental: true
           - use: "bundled-toolchain"
             experimental: true
           - use: "cfi thinlto"
-            experimental: true
+            experimental: false
     steps:
       - name: Checkout
         uses: actions/checkout@v7
