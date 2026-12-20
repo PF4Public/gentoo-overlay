@@ -65,14 +65,11 @@ jobs:
             mask: 'virtual/jdk:27'
           - jdk: '27'
             mask: ''
-            # experimental until the CI image's portage pin carries
-            # gradle-bin >= 9.8: the pinned tree (PORTAGE_TAG=20261130)
-            # tops out at gradle-bin-9.7.0, which cannot RUN on JVM 27
-            # ("Unsupported class file major version 71", run 50660070533);
-            # running Gradle on JVM 27 needs gradle >= 9.8.0. Promote to a
-            # hard gate once ci-image-check moves the pin to a cut that
-            # carries gradle-bin-9.8.x.
-            experimental: true
+            # hard gate: the Pin build JDK step shims gradle 9.8.1 in for this
+            # leg (the pinned portage cut tops out at gradle-bin-9.7.0, which
+            # cannot RUN on JVM 27 — "Unsupported class file major version
+            # 71", run 50660070533); drop the shim once ci-image-check moves
+            # the pin to a cut carrying gradle-bin >= 9.8.
     env:
       JAVA_PKG_FORCE_VM: openjdk-bin-${{ matrix.jdk }}
     steps:
@@ -145,6 +142,20 @@ jobs:
           fi
           docker exec gentoo emerge --getbinpkg --autounmask --autounmask-write --autounmask-continue -v1 \
             "dev-java/openjdk-bin:${{ matrix.jdk }}"
+          # JVM 27 needs gradle >= 9.8 to RUN on it (the tree's 9.7.0 dies
+          # with "Unsupported class file major version 71", run 50660070533),
+          # and the pinned portage cut carries no gradle-bin-9.8.x — so
+          # provision 9.8.1 from gradle.org and shim it ahead of eselect's
+          # /usr/bin/gradle (/usr/local/bin precedes /usr/bin in the ebuild
+          # PATH). Drop this once the image's portage pin carries >= 9.8.
+          if (( ${{ matrix.jdk }} >= 27 )); then
+            docker exec gentoo bash -c '
+              set -euo pipefail
+              wget -qO /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.8.1-bin.zip
+              python3 -c "import zipfile,os; zipfile.ZipFile(\"/tmp/gradle.zip\").extractall(\"/opt\"); g=\"/opt/gradle-9.8.1/bin/gradle\"; os.chmod(g, os.stat(g).st_mode|0o111)"
+              ln -sfn /opt/gradle-9.8.1/bin/gradle /usr/local/bin/gradle
+            '
+          fi
           docker exec gentoo java-config -L
 
       - name: Build
