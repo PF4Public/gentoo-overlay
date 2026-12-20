@@ -15,7 +15,7 @@ if [[ ${PV} = *9999* ]]; then
 else
 	SRC_URI="https://github.com/NationalSecurityAgency/ghidra/archive/refs/tags/Ghidra_${PV}_build.tar.gz -> ${P}.tar.gz"
 	S="${WORKDIR}/ghidra-Ghidra_${PV}_build"
-	KEYWORDS="amd64" 
+	KEYWORDS="amd64"
 fi
 
 DESCRIPTION="Ghidra is a software reverse engineering (SRE) framework"
@@ -41,6 +41,27 @@ BDEPEND="
 "
 
 DOCS=( CONTRIBUTING.md DevGuide.md DISCLAIMER.md NOTICE README.md SECURITY.md )
+
+# sun.awt.AppContext was removed in JDK 27; the 12.2 tag still uses it in two
+# main-source test-support classes. Upstream removed those uses after the tag
+# (GP-7498, commit 8f85b1059d79) — this backports that two-file subset so the
+# tree also compiles against newer JDKs. The 9999 tracks master, which already
+# carries the upstream fix, so it needs no patch.
+PATCHES=( "${FILESDIR}/remove-sun-awt-appcontext-uses.patch" )
+
+# both java-pkg-2 and python-any-r1 EXPORT_FUNCTIONS pkg_setup and the
+# inherit line puts python-any-r1 last, so its pkg_setup would replace the
+# java one — call both explicitly (java-pkg_init selects the JDK from DEPEND
+# and exports JAVA_HOME for gradle)
+pkg_setup() {
+	java-pkg-2_pkg_setup
+	python-any-r1_pkg_setup
+}
+
+src_prepare() {
+	default
+	eapply "${PATCHES[@]}"
+}
 
 src_compile() {
 	local -x HOME="${T}/home"

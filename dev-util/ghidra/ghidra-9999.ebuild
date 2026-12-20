@@ -42,6 +42,15 @@ BDEPEND="
 
 DOCS=( CONTRIBUTING.md DevGuide.md DISCLAIMER.md NOTICE README.md SECURITY.md )
 
+# both java-pkg-2 and python-any-r1 EXPORT_FUNCTIONS pkg_setup and the
+# inherit line puts python-any-r1 last, so its pkg_setup would replace the
+# java one — call both explicitly (java-pkg_init selects the JDK from DEPEND
+# and exports JAVA_HOME for gradle)
+pkg_setup() {
+	java-pkg-2_pkg_setup
+	python-any-r1_pkg_setup
+}
+
 src_compile() {
 	local -x HOME="${T}/home"
 	# some JVMs take user.home from the passwd database instead of $HOME:

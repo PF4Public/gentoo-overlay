@@ -1,0 +1,58 @@
+--- a/Ghidra/Framework/Gui/src/main/java/generic/test/AbstractGuiTest.java
++++ b/Ghidra/Framework/Gui/src/main/java/generic/test/AbstractGuiTest.java
+@@ -42,7 +42,6 @@
+ import ghidra.util.task.AbstractSwingUpdateManager;
+ import ghidra.util.task.SwingUpdateManager;
+ import junit.framework.AssertionFailedError;
+-import sun.awt.AppContext;
+ import utility.function.ExceptionalCallback;
+ 
+ /**
+@@ -68,9 +67,11 @@
+ 	 * @return all windows
+ 	 */
+ 	public static Set<Window> getAllWindows() {
++		if (SystemUtilities.isInHeadlessMode()) {
++			return Set.of();
++		}
+ 		Set<Window> set = new HashSet<>();
+-		Frame sharedOwnerFrame = (Frame) AppContext.getAppContext()
+-				.get(new StringBuffer("SwingUtilities.sharedOwnerFrame"));
++		Frame sharedOwnerFrame = JOptionPane.getRootFrame();
+ 		if (sharedOwnerFrame != null) {
+ 			set.addAll(getAllWindows(sharedOwnerFrame));
+ 		}
+--- a/Ghidra/Framework/Docking/src/main/java/docking/test/AbstractDockingTest.java
++++ b/Ghidra/Framework/Docking/src/main/java/docking/test/AbstractDockingTest.java
+@@ -62,7 +62,6 @@
+ import ghidra.util.worker.Worker;
+ import junit.framework.AssertionFailedError;
+ import resources.icons.UrlImageIcon;
+-import sun.awt.AppContext;
+ import util.CollectionUtils;
+ import utility.application.ApplicationLayout;
+ 
+@@ -1525,10 +1524,19 @@
+ 
+ 		runSwing(() -> {
+ 
+-			// Update Swing's notion of the focused component
+-			Object contextKey = getInstanceField("FOCUSED_COMPONENT", tc);
+-			AppContext context = AppContext.getAppContext();
+-			context.put(contextKey, tc);
++			/*
++			 	Posterity Note: we used to avoid text typing focus issues with multiple windows 
++			 	from multiple tests running at the same time by forcing the given text component to
++			 	be the focused component. This would force Java's 'NotifyAction' class to deliver
++			 	the event. The method we used below is no longer supported, as AppContext has been
++			 	removed. If we find tests failing due to focus issues, then we need to find a 
++			 	different way to force key event delivery.
++			 	
++			 	// "JTextComponent_FocusedComponent"
++				Object contextKey = getInstanceField("FOCUSED_COMPONENT", tc);
++				AppContext context = AppContext.getAppContext();
++				context.put(contextKey, tc);
++			 */
+ 
+ 			/*
+ 			 	The FlatLaf will select all text in a text field when it gains focus.  This will 
