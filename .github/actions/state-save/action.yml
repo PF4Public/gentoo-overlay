@@ -18,7 +18,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # 20 slots x 1900 MiB zstd ~= 38 GiB compressed max (~90 GiB raw out/ dir)
+    # 30 slots x 1900 MiB zstd ~= 57 GiB compressed max (~135 GiB raw out/ dir)
     # If the state ever outgrows this, raise the slot count here; the
     # state-restore action lists whatever exists, so it needs no change.
     - name: Compress and split
@@ -39,25 +39,35 @@ runs:
          # No nested bash: a bash -c here double-quoted the path and leaked a
          # stray backslash into the tar name, which silently produced an
          # empty archive (and the nested shell swallowed tar's exit code)
+         # The stream goes tar | zstd | split straight into the chunks - no
+         # state.zst intermediate: that file plus the split output doubled the
+         # staging footprint on top of the container tree and the deps set,
+         # and the debug chain's states outgrew the runner disk (run
+         # 50660315310 build-4: the save uploaded fine, then the disk sat at
+         # 100% and the runner agent died writing its own diag log).
          docker exec gentoo du -sh "${{ inputs.portage-dir }}"
+         mkdir -p "${GITHUB_WORKSPACE}/state-chunks" "${GITHUB_WORKSPACE}/meta"
          rel=${{ inputs.portage-dir }}
          rel=${rel#/var/tmp/portage/}
-         docker exec gentoo tar -cf - -C /var/tmp/portage "$rel" | zstd -q -T0 -1 -o "${GITHUB_WORKSPACE}/state.zst"
-
-        mkdir -p "${GITHUB_WORKSPACE}/state-chunks" "${GITHUB_WORKSPACE}/meta"
-        sha256sum "${GITHUB_WORKSPACE}/state.zst" | awk '{print $1}' > "${GITHUB_WORKSPACE}/meta/${{ inputs.name }}-sha256"
-        split -b 1900m -d -a 2 "${GITHUB_WORKSPACE}/state.zst" "${GITHUB_WORKSPACE}/state-chunks/${{ inputs.name }}-"
-        rm -f "${GITHUB_WORKSPACE}/state.zst"
+         docker exec gentoo tar -cf - -C /var/tmp/portage "$rel" | zstd -q -T0 -1 | split -b 1900m -d -a 2 - "${GITHUB_WORKSPACE}/state-chunks/${{ inputs.name }}-"
+         prc=("${PIPESTATUS[0]}" "${PIPESTATUS[1]}" "${PIPESTATUS[2]}")
+         if [[ "${prc[0]}" != 0 || "${prc[1]}" != 0 || "${prc[2]}" != 0 ]]; then
+           echo "ERROR: compress/split pipeline failed (tar=${prc[0]} zstd=${prc[1]} split=${prc[2]}; disk full?)" >&2
+           exit 1
+         fi
+         # the meta hash covers the concatenated chunks - byte-identical to
+         # hashing the stream itself, and exactly what state-restore verifies
+         cat "${GITHUB_WORKSPACE}/state-chunks/${{ inputs.name }}-"* | sha256sum | awk '{print $1}' > "${GITHUB_WORKSPACE}/meta/${{ inputs.name }}-sha256"
 
         n=$(ls -1 "${GITHUB_WORKSPACE}/state-chunks" | grep -c "^${{ inputs.name }}-" || true)
         echo "state chunks: $n"
         ls -l "${GITHUB_WORKSPACE}/state-chunks"
         du -sh "${GITHUB_WORKSPACE}/state-chunks"
-        if [[ $n -gt 20 ]]; then
-          echo "ERROR: state produced $n chunks, more than the 20 slot limit" >&2
+        if [[ $n -gt 30 ]]; then
+          echo "ERROR: state produced $n chunks, more than the 30 slot limit" >&2
           exit 1
         fi
-        ls -1 "${GITHUB_WORKSPACE}/state-chunks" | grep "^${{ inputs.name }}-" | sort > "${GITHUB_WORKSPACE}/state-chunks/manifest"
+        ls -1 "${GITHUB_WORKSPACE}/state-chunks" | grep "^${{ inputs.name }}-" | sort > "${GITHUB_WORKSPACE}/meta/${{ inputs.name }}-manifest"
         echo "has-state=true" >> "$GITHUB_OUTPUT"
         echo "GITHUB_OUTPUT now: $(cat "$GITHUB_OUTPUT")"
 
@@ -224,6 +234,95 @@ runs:
         path: state-chunks/${{ inputs.name }}-19*
         if-no-files-found: ignore
         retention-days: 3
+    - name: Upload state chunk 20
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-20')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-20
+        path: state-chunks/${{ inputs.name }}-20*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 21
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-21')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-21
+        path: state-chunks/${{ inputs.name }}-21*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 22
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-22')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-22
+        path: state-chunks/${{ inputs.name }}-22*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 23
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-23')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-23
+        path: state-chunks/${{ inputs.name }}-23*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 24
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-24')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-24
+        path: state-chunks/${{ inputs.name }}-24*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 25
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-25')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-25
+        path: state-chunks/${{ inputs.name }}-25*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 26
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-26')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-26
+        path: state-chunks/${{ inputs.name }}-26*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 27
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-27')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-27
+        path: state-chunks/${{ inputs.name }}-27*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 28
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-28')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-28
+        path: state-chunks/${{ inputs.name }}-28*
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Upload state chunk 29
+      if: (steps.pack.outputs.has-state == 'true') && hashFiles('state-chunks/${{ inputs.name }}-29')
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-29
+        path: state-chunks/${{ inputs.name }}-29*
+        if-no-files-found: ignore
+        retention-days: 3
+    # free the staged chunks before the meta upload and the end-of-job writes:
+    # leaving the full staging set on disk through the agent's final log writes
+    # is what exhausted the runner disk in run 50660315310's build-4
+    - name: Remove uploaded state chunks
+      if: steps.pack.outputs.has-state == 'true'
+      shell: bash
+      run: |
+        rm -rf "${GITHUB_WORKSPACE}/state-chunks"
+        df -h "${GITHUB_WORKSPACE}" | tail -2
     # the meta carries the expected sha256, the restore side verifies against it;
     # upload it only after all chunks, so a partial upload never leaves a meta
     # without chunks (an orphaned meta would poison the next restore)
@@ -242,11 +341,10 @@ runs:
       shell: bash
       run: |
         set -uo pipefail
-        mapfile -t want < "${GITHUB_WORKSPACE}/state-chunks/manifest"
+        mapfile -t want < "${GITHUB_WORKSPACE}/meta/${{ inputs.name }}-manifest"
         got=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq '.artifacts[].name' | grep "^${{ inputs.name }}-" | sort || true)
-        echo "packed: $(wc -l < "${GITHUB_WORKSPACE}/state-chunks/manifest") chunks"
-        echo "uploaded: $(echo "$got" | grep -c . || true) chunks"
-        ls -l "${GITHUB_WORKSPACE}/state-chunks"
+        echo "packed: $(wc -l < "${GITHUB_WORKSPACE}/meta/${{ inputs.name }}-manifest") chunks"
+        echo "uploaded: $(echo "$got" | grep -c . || true)"
         missing=0
         for name in "${want[@]}"; do
           if ! grep -qx "$name" <<< "$got"; then
