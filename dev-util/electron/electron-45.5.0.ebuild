@@ -1960,6 +1960,17 @@ src_configure() {
 
 	fi # !bundled-toolchain
 
+	# USE=bundled-toolchain leaves the v8 metagen harvest without libclang: the
+	# system-libclang wiring above is !bundled-only, and the bundled fallback -
+	# the DEPS-managed third_party/llvm-libclang - is a GCS source absent from
+	# the lite tarball, so run_metagen's inputs are missing and it fails at
+	# compile. v8_use_metagen=false is upstream's documented transition escape
+	# hatch (v8/gni/v8.gni: "take the old torque paths") - instance types then
+	# come from Torque; v8_use_checked_in_generated_headers follows automatically.
+	if use bundled-toolchain; then
+		myconf_gn+=( "v8_use_metagen=false" )
+	fi
+
 	local myarch
 	myarch="$(tc-arch)"
 	case ${myarch} in
