@@ -1,0 +1,26 @@
+--- a/base/containers/flat_set.h
++++ b/base/containers/flat_set.h
+@@ -196,10 +196,7 @@
+ // never silently deduces a `flat_set` that doesn't own its elements.
+ template <class Container, class Compare = std::less<>>
+   requires(std::ranges::input_range<Container> &&
+-           !std::ranges::view<Container> &&
+-           std::invocable<const Compare&,
+-                          const typename Container::value_type&,
+-                          const typename Container::value_type&>)
++           !std::ranges::view<Container>)
+ flat_tree(Container, Compare = Compare())
+     -> flat_tree<typename Container::value_type,
+                  std::identity,
+@@ -208,10 +205,7 @@
+ 
+ template <class Container, class Compare = std::less<>>
+   requires(std::ranges::input_range<Container> &&
+-           !std::ranges::view<Container> &&
+-           std::invocable<const Compare&,
+-                          const typename Container::value_type&,
+-                          const typename Container::value_type&>)
++           !std::ranges::view<Container>)
+ flat_tree(sorted_unique_t, Container, Compare = Compare())
+     -> flat_tree<typename Container::value_type,
+                  std::identity,
