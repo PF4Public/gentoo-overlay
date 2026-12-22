@@ -1190,6 +1190,21 @@ src_prepare() {
 		)
 	fi
 
+	# clang-23 (the system toolchain's llvm) mis-substitutes a deduction
+	# guide's Compare parameter during alias CTAD - flat_set is an alias for
+	# flat_tree (P1814) - so base_unittests' flat_set_unittest cannot deduce
+	# ("no viable constructor or deduction guide"). The clause is redundant
+	# (flat_tree's ctor already requires a usable comparator via
+	# sort_and_unique's std::sort), so dropping it lets clang-23 deduce.
+	# Test-conditional: only base_unittests (src_compile, under use test)
+	# exercises flat_set CTAD; the product uses explicit template args.
+	# clang-24 (chromium's pin) lacks the bug - this works around system llvm:23.
+	# TODO: drop this once the system toolchain moves to clang-24+ - the bug is
+	# clang-23-only; clang-24 deduces the guides correctly.
+	if use test; then
+		PATCHES+=( "${FILESDIR}/chromium-159-flat-set-ctad.patch" )
+	fi
+
 	# Testing all patches when NODIE is defined
 	if [ ! -z "${NODIE}" ]; then
 		for i in "${PATCHES[@]}"; do
@@ -2282,6 +2297,17 @@ EOF
 		fi
 
 	fi # !bundled-toolchain
+
+	# USE=bundled-toolchain leaves the v8 metagen harvest without libclang: the
+	# system-libclang wiring above is !bundled-only, and the bundled fallback -
+	# the DEPS-managed third_party/llvm-libclang - is a GCS source absent from
+	# the lite tarball, so run_metagen's inputs are missing and it fails at
+	# compile. v8_use_metagen=false is upstream's documented transition escape
+	# hatch (v8/gni/v8.gni: "take the old torque paths") - instance types then
+	# come from Torque; v8_use_checked_in_generated_headers follows automatically.
+	if use bundled-toolchain; then
+		myconf_gn+=( "v8_use_metagen=false" )
+	fi
 
 	local myarch
 	myarch="$(tc-arch)"
