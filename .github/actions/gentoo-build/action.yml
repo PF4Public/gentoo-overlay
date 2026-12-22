@@ -133,9 +133,15 @@ runs:
         # bakes them into every compile and link rule at gn gen time. The
         # cromite ebuilds keep them under USE=debug (filter-flags conditioned
         # on !debug). A later make.conf line extends the vars.
+        # -fdebug-types-section de-duplicates type DWARF across TUs: the
+        # -ggdb3 image stretched the PIE layout past 4 GiB, where the
+        # prebuilt rust sysroot's libcompiler_builtins.rlib 32-bit
+        # R_X86_64_32 .debug_aranges relocations went out of range and lld
+        # killed the link (run 50884739669 build-4; types-section is lld's
+        # own prescribed remedy for this error).
         printf '%s\n' 'FEATURES="${FEATURES} nostrip"' \
-          'CFLAGS="${CFLAGS} -ggdb3"' \
-          'CXXFLAGS="${CXXFLAGS} -ggdb3"' \
+          'CFLAGS="${CFLAGS} -ggdb3 -fdebug-types-section"' \
+          'CXXFLAGS="${CXXFLAGS} -ggdb3 -fdebug-types-section"' \
           'LDFLAGS="${LDFLAGS} -ggdb3"' | docker exec -i gentoo bash -c 'cat >> /etc/portage/make.conf'
 
     - name: Apply USE flags
