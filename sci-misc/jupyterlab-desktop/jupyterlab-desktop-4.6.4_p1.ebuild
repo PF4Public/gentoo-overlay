@@ -723,6 +723,7 @@ BDEPEND="
 "
 
 src_unpack() {
+	electron-r1_env_setup
 	if [ -z "$CODE_COMMIT_ID" ]; then
 		if [ -f "${DISTDIR}/${P}.tar.gz" ]; then
 			unpack "${P}".tar.gz || die
@@ -738,6 +739,7 @@ src_unpack() {
 }
 
 src_prepare() {
+	electron-r1_env_setup
 	default
 
 	einfo "Using system python by default"
@@ -750,6 +752,7 @@ src_prepare() {
 }
 
 src_configure() {
+	electron-r1_env_setup
 	einfo "Installing node_modules"
 	npm install corepack
 	node_modules/.bin/yarn config set disable-self-update-check true || die
@@ -763,6 +766,7 @@ src_configure() {
 }
 
 src_compile() {
+	electron-r1_env_setup
 	npm install corepack
 	node_modules/.bin/yarn config set disable-self-update-check true || die
 	node_modules/.bin/yarn config set nodedir /usr/include/electron-${ELECTRON_SLOT}/node || die
@@ -790,6 +794,7 @@ src_compile() {
 }
 
 src_install() {
+	electron-r1_env_setup
 	insinto "/usr/$(get_libdir)/jupyterlab-desktop"
 
 	doins dist/linux-unpacked/resources/app.asar
