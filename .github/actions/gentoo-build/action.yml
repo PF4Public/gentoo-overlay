@@ -31,7 +31,7 @@ inputs:
     description: Per-job build window for the emerge (e.g. 280m)
     required: true
   job:
-    description: Build job number (1..7); state is restored from job-1 and saved as job
+    description: Build job number (1..11); state is restored from job-1 and saved as job
     required: true
     type: number
   accept-keywords:

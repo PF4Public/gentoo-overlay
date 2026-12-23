@@ -542,6 +542,142 @@ jobs:
           debug: ${{ needs.resolve.outputs.debug }}
           job: 7
 
+  build-8:
+    needs: [resolve, build-7]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      needs.build-7.result == 'success' &&
+      needs.build-7.outputs.status == 'timeout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      status: ${{ steps.gentoo-build.outputs.status }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Gentoo build
+        id: gentoo-build
+        uses: ./.github/actions/gentoo-build
+        with:
+          atom: ${{ needs.resolve.outputs.atom }}
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+          use: ${{ needs.resolve.outputs.use }}
+          src-dir: ${{ needs.resolve.outputs.src-dir }}
+          portage-dir: ${{ needs.resolve.outputs.portage-dir }}
+          deps-prefix: ${{ env.DEPS_PREFIX }}
+          build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
+          job: 8
+
+  build-9:
+    needs: [resolve, build-8]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      needs.build-8.result == 'success' &&
+      needs.build-8.outputs.status == 'timeout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      status: ${{ steps.gentoo-build.outputs.status }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Gentoo build
+        id: gentoo-build
+        uses: ./.github/actions/gentoo-build
+        with:
+          atom: ${{ needs.resolve.outputs.atom }}
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+          use: ${{ needs.resolve.outputs.use }}
+          src-dir: ${{ needs.resolve.outputs.src-dir }}
+          portage-dir: ${{ needs.resolve.outputs.portage-dir }}
+          deps-prefix: ${{ env.DEPS_PREFIX }}
+          build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
+          job: 9
+
+  build-10:
+    needs: [resolve, build-9]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      needs.build-9.result == 'success' &&
+      needs.build-9.outputs.status == 'timeout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      status: ${{ steps.gentoo-build.outputs.status }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Gentoo build
+        id: gentoo-build
+        uses: ./.github/actions/gentoo-build
+        with:
+          atom: ${{ needs.resolve.outputs.atom }}
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+          use: ${{ needs.resolve.outputs.use }}
+          src-dir: ${{ needs.resolve.outputs.src-dir }}
+          portage-dir: ${{ needs.resolve.outputs.portage-dir }}
+          deps-prefix: ${{ env.DEPS_PREFIX }}
+          build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
+          job: 10
+
+  build-11:
+    needs: [resolve, build-10]
+    if: >-
+      github.repository == 'PF4Public/gentoo-overlay' &&
+      needs.build-10.result == 'success' &&
+      needs.build-10.outputs.status == 'timeout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      status: ${{ steps.gentoo-build.outputs.status }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Free space
+        uses: ./.github/actions/free-space
+
+      - name: Gentoo build
+        id: gentoo-build
+        uses: ./.github/actions/gentoo-build
+        with:
+          atom: ${{ needs.resolve.outputs.atom }}
+          accept-keywords: ${{ env.ACCEPT_KEYWORDS_LIST }}
+          use: ${{ needs.resolve.outputs.use }}
+          src-dir: ${{ needs.resolve.outputs.src-dir }}
+          portage-dir: ${{ needs.resolve.outputs.portage-dir }}
+          deps-prefix: ${{ env.DEPS_PREFIX }}
+          build-timeout: ${{ env.BUILD_TIMEOUT }}
+          extra-gn: ${{ env.EXTRA_GN }}
+          debug: ${{ needs.resolve.outputs.debug }}
+          job: 11
+
   # USE-variant builds, moved here from the deleted ungoogled-chromium test
   # workflow: they start after the default build finished (its saved deps set
   # is the warm start) and run in parallel with publish, without gating it.
@@ -550,7 +686,7 @@ jobs:
   # generations of the others), and they contribute little over the build
   # chain's set.
   publish:
-    needs: [resolve, build-1, build-2, build-3, build-4, build-5, build-6, build-7]
+    needs: [resolve, build-1, build-2, build-3, build-4, build-5, build-6, build-7, build-8, build-9, build-10, build-11]
     if: >-
       always() && github.repository == 'PF4Public/gentoo-overlay' &&
       !(github.event_name == 'workflow_dispatch' && github.event.inputs.deps-only == 'true') &&
@@ -573,6 +709,10 @@ jobs:
           B5: ${{ needs.build-5.result }}
           B6: ${{ needs.build-6.result }}
           B7: ${{ needs.build-7.result }}
+          B8: ${{ needs.build-8.result }}
+          B9: ${{ needs.build-9.result }}
+          B10: ${{ needs.build-10.result }}
+          B11: ${{ needs.build-11.result }}
           S1: ${{ needs.build-1.outputs.status }}
           S2: ${{ needs.build-2.outputs.status }}
           S3: ${{ needs.build-3.outputs.status }}
@@ -580,16 +720,20 @@ jobs:
           S5: ${{ needs.build-5.outputs.status }}
           S6: ${{ needs.build-6.outputs.status }}
           S7: ${{ needs.build-7.outputs.status }}
+          S8: ${{ needs.build-8.outputs.status }}
+          S9: ${{ needs.build-9.outputs.status }}
+          S10: ${{ needs.build-10.outputs.status }}
+          S11: ${{ needs.build-11.outputs.status }}
         run: |
           set -euo pipefail
-          for i in 1 2 3 4 5 6 7; do
+          for i in 1 2 3 4 5 6 7 8 9 10 11; do
             eval "r=\$B${i}"
             if [[ "$r" == "failure" ]]; then
               echo "outcome=build-failed" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           done
-          for i in 1 2 3 4 5 6 7; do
+          for i in 1 2 3 4 5 6 7 8 9 10 11; do
             eval "s=\$S${i}"
             if [[ "$s" == "complete" ]]; then
               echo "outcome=complete" >> "$GITHUB_OUTPUT"
