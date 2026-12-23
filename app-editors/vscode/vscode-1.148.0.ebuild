@@ -91,6 +91,7 @@ pkg_pretend() {
 }
 
 src_unpack() {
+	electron-r1_env_setup
 	if [ -z "$CODE_COMMIT_ID" ]; then
 		if [ -f "${DISTDIR}/${P}.tar.gz" ]; then
 			unpack "${P}".tar.gz || die
@@ -106,6 +107,7 @@ src_unpack() {
 }
 
 src_prepare() {
+	electron-r1_env_setup
 	default
 
 	# einfo "Restoring electron 12 support"
@@ -249,6 +251,7 @@ src_prepare() {
 }
 
 src_configure() {
+	electron-r1_env_setup
 
 	local myarch="$(tc-arch)"
 
@@ -367,6 +370,7 @@ src_configure() {
 }
 
 src_compile() {
+	electron-r1_env_setup
 	if [ -d ".git" ]; then
 	    COMMIT_ID="$(git rev-parse HEAD)"
 	else
@@ -429,6 +433,7 @@ src_compile() {
 }
 
 src_install() {
+	electron-r1_env_setup
 	PATH="$T/pnpm/node_modules/.bin:$PATH"
 	export PATH
 
