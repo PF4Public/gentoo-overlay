@@ -41,6 +41,7 @@ RDEPEND="
 RESTRICT="mirror build-online? ( network-sandbox )"
 
 src_prepare() {
+	electron-r1_env_setup
 	default
 
 	# The root prepare script installs lefthook git hooks; it needs a .git
@@ -66,6 +67,7 @@ src_prepare() {
 }
 
 src_compile() {
+	electron-r1_env_setup
 	# Metro's workers OOM on the generated ws-outbound.aot.js validator with
 	# the default heap (upstream CI pins the same limit).
 	export NODE_OPTIONS="--max-old-space-size=4096"
@@ -125,6 +127,7 @@ src_compile() {
 }
 
 src_install() {
+	electron-r1_env_setup
 	# electron-builder --dir produced
 	# packages/desktop/release/linux-unpacked/. Its resources/ holds app.asar,
 	# app.asar.unpacked (daemon node entrypoint runner + shell-integration
