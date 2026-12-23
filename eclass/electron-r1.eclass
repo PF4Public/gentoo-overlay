@@ -45,12 +45,11 @@
 #   when the dependencies are evaluated (portage evaluates the ebuild
 #   before USE is final); since exactly one slot is selected, portage
 #   activates exactly the selected one,
-# - automatically set up the build environment (electron PATH, Node
-#   headers in CFLAGS/CPPFLAGS, no binary downloads, and ELECTRON_DIST
-#   pointing at the installed runtime so electron-builder can package
-#   against it) around all src_* phase functions (via portage's
-#   pre_/post_ phase hooks), so the ebuild does not have to do it
-#   manually.
+# - provide the build environment setup (electron PATH, Node headers
+#   in CFLAGS/CPPFLAGS, no binary downloads, and ELECTRON_DIST pointing
+#   at the installed runtime so electron-builder can package against
+#   it) as electron-r1_env_setup(), which the ebuild calls at the top
+#   of its src_* phase functions that need it.
 #
 # Slot selection is a USE_EXPAND-style variable: in
 # /etc/portage/package.use (extended syntax), it is written as
@@ -105,7 +104,7 @@
 #
 # src_compile() {
 #   # ELECTRON_SLOT is exported (43, or 44 with ELECTRON_SLOT: 44)
-#   # and the electron build environment is already set up
+#   electron-r1_env_setup
 #   ...
 # }
 # @CODE
@@ -329,21 +328,28 @@ _electron_r1_locate() {
 # electron-builder's yargs fails with "Unknown argument"); invoke those with
 # the system node explicitly (e.g. /usr/bin/node).
 #
-# This is called automatically from the pre_<phase> hook of every src_*
-# phase. Call it manually only if the environment is needed somewhere the
-# eclass cannot reach, in which case electron-r1_env_cleanup must be
-# called to restore PATH.
+# Call it at the top of every src_* phase function that needs the
+# environment; it is idempotent, so calling it in more than one phase
+# (or more than once) is safe. The PATH entries persist across phases
+# by design (like the CFLAGS addition below); call
+# electron-r1_env_cleanup only to restore the PATH saved by the first
+# call.
 electron-r1_env_setup() {
 	[[ -n ${ELECTRON_SLOT-} ]] ||
 		die "${ECLASS}: ELECTRON_SLOT is not set (inherited ${ECLASS} correctly?)"
 
 	_electron_r1_locate
 
-	_ELECTRON_R1_OLD_PATH=${PATH}
-	PATH="${_ELECTRON_R1_DIST}/node_modules/npm/bin/node-gyp-bin:${PATH}"
-	PATH="${_ELECTRON_R1_DIST}/node_modules/npm/bin:${PATH}"
-	PATH="${_ELECTRON_R1_DIST}:${PATH}"
-	export PATH
+	# Idempotent: do not prepend the runtime to PATH again, and keep the
+	# PATH saved by the first call (so a later cleanup restores the
+	# original PATH).
+	if [[ ":${PATH}:" != *":${_ELECTRON_R1_DIST}:"* ]]; then
+		_ELECTRON_R1_OLD_PATH=${PATH}
+		PATH="${_ELECTRON_R1_DIST}/node_modules/npm/bin/node-gyp-bin:${PATH}"
+		PATH="${_ELECTRON_R1_DIST}/node_modules/npm/bin:${PATH}"
+		PATH="${_ELECTRON_R1_DIST}:${PATH}"
+		export PATH
+	fi
 
 	# The modified CFLAGS/CPPFLAGS persist in the ebuild environment across
 	# phases, so add the header path only once.
@@ -376,89 +382,5 @@ electron-r1_env_cleanup() {
 	export PATH=${_ELECTRON_R1_OLD_PATH}
 	unset _ELECTRON_R1_OLD_PATH
 }
-
-# Portage dispatches a pre_<phase> and a post_<phase> hook function around
-# every src_* phase function. Export those hooks so the ebuild's own phase
-# functions run with the electron build environment set up, without any
-# changes to the ebuild.
-#
-# @FUNCTION: electron-r1_pre_src_unpack
-# @DESCRIPTION:
-# pre_src_unpack hook: set up the electron build environment
-# (electron-r1_env_setup) before the ebuild's src_unpack.
-electron-r1_pre_src_unpack() { electron-r1_env_setup; }
-
-# @FUNCTION: electron-r1_post_src_unpack
-# @DESCRIPTION:
-# post_src_unpack hook: restore the environment after the ebuild's
-# src_unpack (electron-r1_env_cleanup).
-electron-r1_post_src_unpack() { electron-r1_env_cleanup; }
-
-# @FUNCTION: electron-r1_pre_src_prepare
-# @DESCRIPTION:
-# pre_src_prepare hook: set up the electron build environment before the
-# ebuild's src_prepare.
-electron-r1_pre_src_prepare() { electron-r1_env_setup; }
-
-# @FUNCTION: electron-r1_post_src_prepare
-# @DESCRIPTION:
-# post_src_prepare hook: restore the environment after the ebuild's
-# src_prepare.
-electron-r1_post_src_prepare() { electron-r1_env_cleanup; }
-
-# @FUNCTION: electron-r1_pre_src_configure
-# @DESCRIPTION:
-# pre_src_configure hook: set up the electron build environment before the
-# ebuild's src_configure.
-electron-r1_pre_src_configure() { electron-r1_env_setup; }
-
-# @FUNCTION: electron-r1_post_src_configure
-# @DESCRIPTION:
-# post_src_configure hook: restore the environment after the ebuild's
-# src_configure.
-electron-r1_post_src_configure() { electron-r1_env_cleanup; }
-
-# @FUNCTION: electron-r1_pre_src_compile
-# @DESCRIPTION:
-# pre_src_compile hook: set up the electron build environment before the
-# ebuild's src_compile.
-electron-r1_pre_src_compile() { electron-r1_env_setup; }
-
-# @FUNCTION: electron-r1_post_src_compile
-# @DESCRIPTION:
-# post_src_compile hook: restore the environment after the ebuild's
-# src_compile.
-electron-r1_post_src_compile() { electron-r1_env_cleanup; }
-
-# @FUNCTION: electron-r1_pre_src_test
-# @DESCRIPTION:
-# pre_src_test hook: set up the electron build environment before the
-# ebuild's src_test.
-electron-r1_pre_src_test() { electron-r1_env_setup; }
-
-# @FUNCTION: electron-r1_post_src_test
-# @DESCRIPTION:
-# post_src_test hook: restore the environment after the ebuild's src_test.
-electron-r1_post_src_test() { electron-r1_env_cleanup; }
-
-# @FUNCTION: electron-r1_pre_src_install
-# @DESCRIPTION:
-# pre_src_install hook: set up the electron build environment before the
-# ebuild's src_install.
-electron-r1_pre_src_install() { electron-r1_env_setup; }
-
-# @FUNCTION: electron-r1_post_src_install
-# @DESCRIPTION:
-# post_src_install hook: restore the environment after the ebuild's
-# src_install.
-electron-r1_post_src_install() { electron-r1_env_cleanup; }
-
-EXPORT_FUNCTIONS \
-	pre_src_unpack post_src_unpack \
-	pre_src_prepare post_src_prepare \
-	pre_src_configure post_src_configure \
-	pre_src_compile post_src_compile \
-	pre_src_test post_src_test \
-	pre_src_install post_src_install
 
 fi
