@@ -59,6 +59,7 @@ RDEPEND="
 RESTRICT="mirror build-online? ( network-sandbox )"
 
 src_prepare() {
+	electron-r1_env_setup
 	default
 
 	# Upstream's electron-builder config (config/electron-builder.config.cjs)
@@ -126,6 +127,7 @@ src_prepare() {
 }
 
 src_compile() {
+	electron-r1_env_setup
 	# Pin the source ref (0003 makes the build honor this) so the app's skill
 	# installs clone a ref that exists on the remote: the live (9999) build uses
 	# the main branch, releases the version tag (v${PV}), which points at the exact
@@ -216,6 +218,7 @@ src_compile() {
 }
 
 src_install() {
+	electron-r1_env_setup
 	# electron-builder --dir produced dist/linux-unpacked/. Its resources/
 	# holds app.asar, app.asar.unpacked (native addons), and the extraResources
 	# (CLI shim, ripgrep, runtime node_modules, ...). We do NOT ship the
