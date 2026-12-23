@@ -59,6 +59,7 @@ python_check_deps() {
 }
 
 src_unpack() {
+	electron-r1_env_setup
 	if [ -z "$ELEMENT_COMMIT_ID" ]
 	then
 		if [ -f "${DISTDIR}/element-web-${PV}.tar.gz" ]; then
@@ -72,6 +73,7 @@ src_unpack() {
 }
 
 src_compile() {
+	electron-r1_env_setup
 	# # OLD_PATH=$PATH
 	# PATH="/usr/$(get_libdir)/electron-${ELECTRON_SLOT}/node_modules/npm/bin/node-gyp-bin:$PATH"
 	# PATH="/usr/$(get_libdir)/electron-${ELECTRON_SLOT}/node_modules/npm/bin:$PATH"
@@ -201,6 +203,7 @@ src_compile() {
 }
 
 src_install() {
+	electron-r1_env_setup
 	cd apps/desktop
 
 	insinto "/usr/$(get_libdir)/element-desktop"
