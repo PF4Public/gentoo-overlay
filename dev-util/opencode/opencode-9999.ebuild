@@ -66,6 +66,7 @@ python_check_deps() {
 }
 
 src_prepare() {
+	electron-r1_env_setup
 	default
 
 	# Electron 44 removed the legacy clipboard surface (readImage, the
@@ -104,6 +105,7 @@ src_prepare() {
 # }
 
 src_unpack() {
+	electron-r1_env_setup
 	if [ -z "$CODE_COMMIT_ID" ]; then
 		if [ -f "${DISTDIR}/${P}.tar.gz" ]; then
 			unpack "${P}".tar.gz || die
@@ -332,6 +334,7 @@ src_unpack() {
 # }
 
 src_compile() {
+	electron-r1_env_setup
 	# if [ -d ".git" ]; then
 	#     COMMIT_ID="$(git rev-parse HEAD)"
 	# else
@@ -428,6 +431,7 @@ src_compile() {
 }
 
 src_install() {
+	electron-r1_env_setup
 	insinto "/usr/$(get_libdir)/opencode"
 
 	# doins -r packages
