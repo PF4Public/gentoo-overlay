@@ -1481,7 +1481,8 @@ jobs:
 
   # the whole test is green on a master push: start the release for the
   # tested version (tag at the tested commit, dispatch the release
-  # workflow); an existing tag means the version is already out
+  # workflow); an existing tag means the version is already out only while
+  # its release carries the binary - a stale tag must not block (checked below)
   start-release:
     # the chain gate + the probes (the USE matrix) are enough for the
     # release; the test job informs but does not gate it.
@@ -1512,8 +1513,19 @@ jobs:
           pv="${{ needs.resolve.outputs.pv }}"
           tag="electron/${pv}"
           if git ls-remote --exit-code origin "refs/tags/${tag}" > /dev/null; then
-            echo "tag ${tag} already exists, the version is already out"
-            exit 0
+            # an existing tag does not mean the version is out: the release
+            # object can be empty (its only asset removed, or a publish that
+            # never completed). Check the binary the release run publishes -
+            # start-release dispatches the regular variant, x86-64.tar.bz2;
+            # when it is missing, drop the stale tag (remote and local copy)
+            # and fall through to the re-point path below.
+            if gh release view "${tag}" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'x86-64.tar.bz2'; then
+              echo "tag ${tag} exists and the release carries x86-64.tar.bz2, the version is already out"
+              exit 0
+            fi
+            echo "tag ${tag} exists but the release carries no x86-64.tar.bz2, dropping the stale tag"
+            git push origin --delete "refs/tags/${tag}"
+            git tag -d "${tag}" 2>/dev/null || true
           fi
           # Tag the tip of master, not the tested commit: a tag carrying
           # workflow files older than master's trips GitHub's App push
