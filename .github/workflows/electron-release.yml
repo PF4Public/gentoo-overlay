@@ -194,6 +194,12 @@ jobs:
             for f in official thinlto optimize-thinlto pgo; do
               grep -qx "$f" <<< "$defined" && use+=" -$f"
             done
+            # custom-cflags exempts the build from the ebuild's flag-sanitizing
+            # block: its strip-flags is a whitelist that drops -fdebug-types-section
+            # (not an allowed flag), so the cold job compiled without it and the
+            # next job's gn regeneration flipped every command, forcing a full
+            # rebuild of the restored state (run 51580479509)
+            grep -qx "custom-cflags" <<< "$defined" && use+=" custom-cflags"
           fi
 
           echo "pv=${pv}" >> "$GITHUB_OUTPUT"
