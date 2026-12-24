@@ -1031,71 +1031,19 @@ jobs:
               export RUSTC_BOOTSTRAP=1
               export PYTHONPATH=
               export PKG_CONFIG_PATH=
-              # -t rules prints the rule templates with the variables left
-              # unexpanded, and the compiler name lives in a variable - so
-              # ask the variables, with a direct build.ninja grep as the
-              # fallback (the -t rules attempt always came back empty)
-              tool=$(ninja -C out/Release -t vars 2>/dev/null | grep -m1 -oE "x86_64-pc-linux-gnu-clang\+\+-[0-9]+")
-              [[ -z "$tool" ]] && tool=$(grep -m1 -oE "x86_64-pc-linux-gnu-clang\+\+-[0-9]+" out/Release/build.ninja 2>/dev/null)
-              echo "toolchain: tool=${tool:-none} resolved=$(command -v "${tool:-__none__}" 2>/dev/null || echo NOT-FOUND)"
-              # The ebuild phase environment exports CC/CXX (CHOST-prefixed,
-              # slot-suffixed compiler wrappers); export them here too so the
-              # bare exec matches the portage-driven phases. Whether the
-              # metagen gn desc failure actually needs them is what the
-              # diagnostics below test - the 159 metagen succeeds in this
-              # same bare exec without them.
-              if [[ -n "$tool" ]]; then
-                export CXX="$tool"
-                export CC="${tool/++/}"
-              fi
-              export CHOST="x86_64-pc-linux-gnu"
-              # --- temporary diagnostics: the metagen gn desc failure -------
-              # The metagen harvest resolves gn through _find_gn: the trees
-              # buildtools/linux64/gn first (the lite tarball ships it), the
-              # PATH gn only as a fallback. The ebuild ran gn gen with the
-              # PATH gn (/usr/bin/gn, dev-build/gn) - a different binary and
-              # possibly a different version from the tree one. The desc of
-              # //v8:v8_base_without_compiler fails here with exit 1 and an
-              # empty stderr, while the 159 metagen (cromite/ugc, same bare
-              # exec, newer tree gn) succeeds. Run the same desc by hand
-              # with each candidate binary and capture the real error text.
-              echo "== metagen gn-desc diagnostics =="
-              tgn=buildtools/linux64/gn
-              if [[ -e "$tgn" ]]; then
-                echo "tree gn: present executable=$([[ -x "$tgn" ]] && echo yes || echo no)"
-                [[ -x "$tgn" ]] && echo "tree gn version: $("$tgn" --version 2>&1 | head -1)"
-              else
-                echo "tree gn: ABSENT"
-              fi
-              pg=$(command -v gn || true)
-              if [[ -n "$pg" ]]; then
-                echo "path gn: $pg version: $("$pg" --version 2>&1 | head -1)"
-              else
-                echo "path gn: none"
-              fi
-              tgt="//v8:v8_base_without_compiler(//build/toolchain/linux/unbundle:default)"
-              for g in "$tgn" "$pg"; do
-                [[ -n "$g" && -x "$g" ]] || continue
-                "$g" desc out/Release "$tgt" > /tmp/gn-desc.out 2> /tmp/gn-desc.err
-                drc=$?
-                echo "desc [$g]: rc=$drc stdout=$(wc -c < /tmp/gn-desc.out)B stderr=$(wc -c < /tmp/gn-desc.err)B"
-                if [[ -s /tmp/gn-desc.err ]]; then
-                  echo "--- stderr head:"
-                  head -c 2000 /tmp/gn-desc.err
-                  echo
-                elif [[ $drc -ne 0 ]]; then
-                  echo "--- stderr empty, stdout head:"
-                  head -c 500 /tmp/gn-desc.out
-                  echo
-                fi
-              done
-              if [[ -n "$tool" && -x "$tgn" ]]; then
-                "$tgn" desc out/Release "$tgt" > /dev/null 2> /tmp/gn-desc2.err
-                echo "tree gn desc WITH CC/CXX exported: rc=$? stderr=$(wc -c < /tmp/gn-desc2.err)B"
-                head -c 1000 /tmp/gn-desc2.err
-                echo
-              fi
-              echo "== end diagnostics =="
+              # The ebuild exports ELECTRON_V8_EMBEDDER_STRING for every
+              # phase (the ebuild comment: no V8 git metadata in the
+              # tarball): electron/build/args/all.gn uses it to skip the
+              # V8 patch fingerprint script, which needs a synced V8 git
+              # checkout or the CI cache metadata the lite tarball has
+              # neither of. Without the export, every gn re-evaluation -
+              # including the metagen harvest gn desc - runs the script
+              # and it dies. Reproduce the ebuild value
+              # (-electron.PV-CHROMIUM_VERSION) from the workdir paths.
+              epv=$(basename "$(dirname "$(dirname "$PWD")")" | sed "s/^electron-//")
+              ecv=$(basename "$PWD" | sed "s/^chromium-//")
+              export ELECTRON_V8_EMBEDDER_STRING="-electron.${epv}-${ecv}"
+              echo "embedder: ELECTRON_V8_EMBEDDER_STRING=${ELECTRON_V8_EMBEDDER_STRING}"
               ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects-live.txt)
             ' \
             2>&1 | tee -a selective.log || rc=${PIPESTATUS[0]}
