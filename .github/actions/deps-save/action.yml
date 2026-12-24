@@ -17,9 +17,11 @@ inputs:
     description: >-
       Artifact retention in days. The ci-image-check seed sets this to 14 (that
       workflow runs weekly, so two weeks is one full cycle of grace); every
-      other caller keeps the 90-day default.
+      other caller keeps the default, which is the repository's artifact-
+      retention maximum - GitHub clamps higher values to it and emits a
+      warning annotation for every upload.
     required: false
-    default: '90'
+    default: '30'
 
 runs:
   using: composite
