@@ -1,0 +1,24 @@
+--- a/src/main/worker-threads/worker-thread-entry-path.ts
++++ b/src/main/worker-threads/worker-thread-entry-path.ts
+@@ -1,4 +1,5 @@
+ import { basename, dirname, isAbsolute, join, posix, win32 } from 'node:path'
++import { existsSync } from 'node:fs'
+ import { getAppEnvironment, hasAppEnvironment } from '../../shared/app-lifecycle/app-environment'
+ import {
+   isBunAotExecutable,
+@@ -89,7 +90,14 @@
+   }
+   // Plain-Node orcad can be packaged without Electron resources; its workers live beside the module.
+   if (layout.isPackaged && layout.resourcesPath) {
+-    return join(layout.resourcesPath, 'app.asar', 'out', 'main', entryFileName)
++    const electronEntry = join(layout.resourcesPath, 'app.asar', 'out', 'main', entryFileName)
++    // In the Gentoo system-electron layout only the main process pins process.resourcesPath to
++    // the install dir; other app processes (e.g. the usage stats UtilityProcess) still report
++    // the electron dist's resources dir. Fall back to the module-relative path — the virtual
++    // asar dir in the packaged app — when the resourcesPath candidate does not exist.
++    if (existsSync(electronEntry)) {
++      return electronEntry
++    }
+   }
+   return join(layout.moduleDir, entryFileName)
+ }

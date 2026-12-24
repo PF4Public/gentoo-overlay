@@ -64,10 +64,11 @@ src_prepare() {
 
 	# Upstream's electron-builder config (config/electron-builder.config.cjs)
 	# runs CI-only verification hooks even for a `--dir` (unpack) build:
-	#   beforePack: dark-build / native-variant / bundled-ripgrep / process-host
-	#               / orcad-template / mobile-web assertions, and the Docker-
-	#               built native helpers (Wayland clipboard, provider-exec,
-	#               journal file-lock, orca-sidecar, orca-terminal-host).
+	#   beforePack: dark-build / native-variant / bundled-ripgrep / bun-AOT-runtime
+	#               / process-host / orcad-template / mobile-web assertions, and
+	#               the Docker-built native helpers (Wayland clipboard,
+	#               provider-exec, journal file-lock, worktree-cow-clone,
+	#               orca-sidecar, orca-terminal-host).
 	#   afterPack:  verifyLinuxGlibcFloor (hard-fails if any bundled native
 	#               binary, e.g. node-pty's pty.node, needs glibc > 2.31), the
 	#               Wayland helper finalize, and main-runtime-deps / skills-CLI
@@ -82,7 +83,7 @@ src_prepare() {
 	# matches on both trees (a no-op where the line is absent).
 	sed -i '/^    verifyPackagedPluginTypings(resourcesDir)$/d' \
 		config/electron-builder.config.cjs || die
-	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r4.patch" || die
+	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r5.patch" || die
 
 	# The Wayland clipboard helper is only used on native Wayland. Without the
 	# flag, strip its extraResources entry so electron-builder does not fail on
@@ -123,7 +124,7 @@ src_prepare() {
 	# the asar-based worker entry lookup misses and usage scans fail with
 	# "worker spawn failed". Make the resolver fall back to the module-relative
 	# path (the virtual asar dir) when the resourcesPath candidate is absent.
-	patch -p1 -i "${FILESDIR}/worker-entry-path-resources-fallback.patch" || die
+	patch -p1 -i "${FILESDIR}/worker-entry-path-resources-fallback-r1.patch" || die
 }
 
 src_compile() {
