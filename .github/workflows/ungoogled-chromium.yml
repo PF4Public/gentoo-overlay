@@ -1152,16 +1152,29 @@ jobs:
             echo "build succeeded"
             exit 0
           fi
-          # rc != 0: timed out (124) or errored — the verdict is whether the log
-          # shows real build errors (a failed test phase counts as one, since
-          # portage's "failed (test phase):" line is otherwise not a build marker),
-          # not whether it finished within the window
-          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log; then
+          # rc != 0: timed out (124) or errored. Portage writes the atom's own
+          # phase output to its per-package build log inside the container,
+          # directly to a file; the tee'd build.log above is the emerge stdout
+          # and loses its unflushed pipe buffer when the timeout kills the
+          # docker exec client, so fetch the per-package log before the
+          # verdict - after a kill it is the more complete record, and its
+          # tail shows the phase the build stood in when it died
+          docker exec -e PDIR="${{ needs.resolve.outputs.portage-dir }}" gentoo \
+            bash -c 'cat "${PDIR}/temp/build.log"' > pkg-build.log 2>/dev/null || true
+          if [[ -s pkg-build.log ]]; then
+            echo "fetched the per-package build log ($(wc -l < pkg-build.log) lines)"
+          fi
+          # the verdict is whether the logs show real build errors (a failed
+          # test phase counts as one, since portage's "failed (test phase):"
+          # line is otherwise not a build marker), not whether it finished
+          # within the window; build.log additionally covers a dependency
+          # that failed to merge, where the atom's own log does not exist
+          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' pkg-build.log build.log 2>/dev/null; then
             echo "build errors found (rc=${rc}) — marking red" >&2
-            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log | tail -25 >&2
+            grep -hE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' pkg-build.log build.log 2>/dev/null | tail -25 >&2
             exit 1
           fi
-          echo "rc=${rc} with no build errors in the log — slow but healthy, marking green"
+          echo "rc=${rc} with no build errors in the logs — slow but healthy, marking green"
           exit 0
 
       - name: Upload build log
@@ -1169,7 +1182,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: build-log-${{ steps.slug.outputs.slug }}
-          path: build.log
+          path: |
+            build.log
+            pkg-build.log
           retention-days: 30
 
   # tier 3 - test: the test USE variant promoted out of the probe matrix
@@ -1239,15 +1254,24 @@ jobs:
             echo "build and test succeeded"
             exit 0
           fi
-          # rc != 0: timed out (124) or errored - the verdict is whether the
-          # log shows real build/test errors, not whether it finished
-          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log; then
+          # rc != 0: timed out (124) or errored - same per-package log fetch as the
+          # probes (portage's direct file write survives the timeout kill better
+          # than the tee'd emerge stdout), then the verdict on both logs
+          docker exec -e PDIR="${{ needs.resolve.outputs.portage-dir }}" gentoo \
+            bash -c 'cat "${PDIR}/temp/build.log"' > pkg-build.log 2>/dev/null || true
+          if [[ -s pkg-build.log ]]; then
+            echo "fetched the per-package build log ($(wc -l < pkg-build.log) lines)"
+          fi
+          # the verdict is whether the logs show real build/test errors, not whether
+          # it finished; build.log additionally covers a dependency that failed to
+          # merge, where the atom's own log does not exist
+          if grep -qE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' pkg-build.log build.log 2>/dev/null; then
             echo "build/test errors found (rc=${rc}) — marking red" >&2
-            grep -E 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' build.log | tail -25 >&2
+            grep -hE 'FAILED:|ninja: (build stopped|error:)|Failed to (apply|configure)|patch\(es\) failed to apply|^!!! |ERROR: .* failed \(|failed \(test phase\):' pkg-build.log build.log 2>/dev/null | tail -25 >&2
             exit 1
           fi
           echo "::warning::test run incomplete at the window - no error markers found in what ran"
-          echo "rc=${rc} with no build errors in the log — slow but healthy, marking green"
+          echo "rc=${rc} with no build errors in the logs — slow but healthy, marking green"
           exit 0
 
       - name: Upload build log
@@ -1255,7 +1279,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-build-log
-          path: build.log
+          path: |
+            build.log
+            pkg-build.log
           retention-days: 30
 
   dump-failures:
