@@ -230,23 +230,12 @@ src_prepare() {
 	# einfo "as it depends on a package from a hidden repository"
 	# patch -p1 -i "${FILESDIR}/disable-signature-verification.patch" || die
 
-	# electron-version-specific fixes (from 44 on):
-	# - the old main-process clipboard API (readFindText, readImage, readBuffer,
-	#   ...) was removed in favor of read()/write()/ClipboardItem
-	# - 45 routes web worker requests through webRequest without a frame
-	#   (electron/electron#55119), so the vscode-file guard in app.ts cancels
-	#   every worker module load (diff editor, textmate, ...); allow frameless
-	#   requests, leaving them to the protocol handler's valid-roots check.
-	#   Also applied on 44, where it is inert (worker requests do not reach
-	#   webRequest) but covers future #55119 backports.
-	if [[ ${ELECTRON_SLOT} -ge 44 ]]; then
-		einfo "Allowing frameless vscode-file requests (web workers)"
-		eapply "${FILESDIR}/allow-frameless-vscode-file-requests.patch"
-		einfo "Fixing Clipboard API"
-		patch -p1 -i "${FILESDIR}/fix-clipboard-api-r1.patch" || die
-	else
-		einfo "Keeping old clipboard API (electron ${ELECTRON_SLOT})"
-	fi
+	# The electron-44/45 fixes this ebuild used to carry landed upstream in
+	# main with the update to Electron 45: the clipboard API migration
+	# (read()/write()/ClipboardItem) and the frameless web-worker guard for
+	# electron/electron#55119 are both in master now, and the patches fail to
+	# apply against it. The 1.148.0 ebuild keeps both: its tarball predates
+	# the upstream migration.
 
 }
 
