@@ -977,6 +977,16 @@ src_prepare() {
 		ln -s "${WORKDIR}"/rust-toolchain third_party/rust-toolchain || die "Failed to bundle rust"
 		cp "${WORKDIR}"/rust-toolchain/VERSION \
 			"${WORKDIR}"/rust-toolchain/INSTALLED_VERSION || die "Failed to set rust version"
+		# Toolchain-agnostic - the system branch applies these via the category
+		# loop below, but the bundled toolchain needs them too: cr146 guards
+		# cxx-bridge against the bundled rustc's empty rustc --print cfg, and
+		# cr151 makes dawn's Tint generator use the system Go (dev-lang/go BDEPEND
+		# + tint_use_system_go=true in the common myconf_gn below) because the
+		# lite tarball does not carry dawn's bundled CIPD Go.
+		PATCHES+=(
+			"${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr146-empty-parsed_rustc_args.patch"
+			"${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr151-dawn-system-go.patch"
+		)
 	else
 		# We don't need our toolchain patches if we're using the official toolchain
 
