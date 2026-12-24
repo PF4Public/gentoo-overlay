@@ -971,6 +971,17 @@ src_prepare() {
 		third_party/test_fonts/fontconfig/generate_fontconfig_caches.cc || \
 			die "Failed to set fontconfig cache magic in generate_fontconfig_caches.cc"
 
+	# Toolchain-agnostic: the bundled toolchain needs these too, so hoist them
+	# out of the system-only split below. cr146 guards cxx-bridge against an empty
+	# rustc --print cfg (parsed_rustc_args.cfg is None; the bundled build hit this).
+	# cr151 makes dawn's Tint generate_sources use the system Go (dev-lang/go BDEPEND +
+	# tint_use_system_go=true in the common myconf_gn below) because the lite tarball
+	# does not carry dawn's bundled CIPD Go.
+	PATCHES+=(
+		"${FILESDIR}/chromium-patches/toolchain/cr146-empty-parsed_rustc_args.patch"
+		"${FILESDIR}/chromium-patches/toolchain/cr151-dawn-system-go.patch"
+	)
+
 	if use bundled-toolchain; then
 		# We need to symlink the toolchain into the expected location
 		einfo "Symlinking Clang toolchain to expected location ..."
@@ -1002,8 +1013,6 @@ src_prepare() {
 		# cr149-fix-rust.patch (upstream 7726290) is obsolete on 158: rustc_exe_path
 		# in build/config/rust.gni already resolves from $rust_sysroot
 		PATCHES+=(
-			"${FILESDIR}/chromium-patches/toolchain/cr146-empty-parsed_rustc_args.patch"
-			"${FILESDIR}/chromium-patches/toolchain/cr151-dawn-system-go.patch"
 			"${FILESDIR}/chromium-patches/toolchain/cr152-mold-unbundle.patch"
 		)
 		if [[ "${LLVM_SLOT}" -lt 23 ]]; then
