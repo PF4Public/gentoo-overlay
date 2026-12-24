@@ -142,14 +142,11 @@ src_prepare() {
 	cmake_src_prepare
 
 	# the AMDGPU bf16 ext_vector_type fix for LLVM 23; applied with hip only,
-	# so a drift in ggml-cuda cannot break the other backends. The RDNA part
-	# is already fixed upstream, hence the CDNA-only patch for the live tree.
-	if use hip && ! use system-ggml; then
-		if [[ ${PV} = *9999* ]]; then
-			eapply "${FILESDIR}/${PN}-cdna-bf16.patch"
-		else
-			eapply "${FILESDIR}/${PN}-llvm-23.patch"
-		fi
+	# so a drift in ggml-cuda cannot break the other backends. Both the RDNA
+	# and CDNA parts are fixed upstream, so only the release trees (predating
+	# the fix) get it
+	if use hip && ! use system-ggml && [[ ${PV} != *9999* ]]; then
+		eapply "${FILESDIR}/${PN}-llvm-23.patch"
 	fi
 
 	# the release webui ships as a prebuilt distfile; place it in the source
