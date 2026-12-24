@@ -61,29 +61,10 @@ jobs:
 
       - name: Resolve atoms
         id: atoms
-        shell: bash
-        run: |
-          set -euo pipefail
-          # build the ebuilds the filter resolved for this package (the ones
-          # changed directly or via a changed files/ entry, the live 9999 among
-          # them when it changed). Same-slot versions (a release + the 9999)
-          # are not mergeable in one emerge, so emit one atom per line and let
-          # the Build step run one emerge per line.
-          pkgdir="sci-misc/transcribe-cpp"
-          atoms=""
-          for e in ${{ needs.filter.outputs.ebuilds }}; do
-            [[ "$e" == "$pkgdir"/*.ebuild ]] || continue
-            eb=$(basename "$e" .ebuild)
-            atoms+="=$pkgdir-${eb#$(basename "$pkgdir")-}"$'\n'
-          done
-          atoms=$(printf '%s' "$atoms" | sed '/^$/d' | sort -u)
-          if [[ -z "$atoms" ]]; then
-            echo "atoms=" >> "$GITHUB_OUTPUT"
-            echo "no ebuild of $pkgdir to build"
-            exit 0
-          fi
-          { echo "atoms<<EOATOMS"; echo "$atoms"; echo "EOATOMS"; } >> "$GITHUB_OUTPUT"
-          echo "building:"; echo "$atoms" | sed 's/^/  /'
+        uses: ./.github/actions/resolve-atoms
+        with:
+          pkgdir: sci-misc/transcribe-cpp
+          ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
         if: steps.atoms.outputs.atoms != ''
@@ -156,26 +137,10 @@ jobs:
 
       - name: Resolve atoms
         id: atoms
-        shell: bash
-        run: |
-          set -euo pipefail
-          # build the ebuilds the filter resolved for this package (one atom
-          # per line; a same-slot release + the 9999 build in turn)
-          pkgdir="sci-misc/transcribe-cpp"
-          atoms=""
-          for e in ${{ needs.filter.outputs.ebuilds }}; do
-            [[ "$e" == "$pkgdir"/*.ebuild ]] || continue
-            eb=$(basename "$e" .ebuild)
-            atoms+="=$pkgdir-${eb#$(basename "$pkgdir")-}"$'\n'
-          done
-          atoms=$(printf '%s' "$atoms" | sed '/^$/d' | sort -u)
-          if [[ -z "$atoms" ]]; then
-            echo "atoms=" >> "$GITHUB_OUTPUT"
-            echo "no ebuild of $pkgdir to build"
-            exit 0
-          fi
-          { echo "atoms<<EOATOMS"; echo "$atoms"; echo "EOATOMS"; } >> "$GITHUB_OUTPUT"
-          echo "building:"; echo "$atoms" | sed 's/^/  /'
+        uses: ./.github/actions/resolve-atoms
+        with:
+          pkgdir: sci-misc/transcribe-cpp
+          ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
         if: steps.atoms.outputs.atoms != ''

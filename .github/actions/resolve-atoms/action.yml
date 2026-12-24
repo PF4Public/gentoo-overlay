@@ -1,0 +1,48 @@
+name: Resolve atoms
+description: >-
+  Build the atom list for the ebuilds the filter resolved for this package
+  (the ones changed directly or via a changed files/ entry, the live 9999
+  among them when it changed). Same-slot versions (a release + the 9999)
+  are not mergeable in one emerge, so emit one atom per line and let the
+  Build step run one emerge per line.
+
+inputs:
+  pkgdir:
+    description: The package directory to resolve, e.g. www-apps/jackett
+    required: true
+  ebuilds:
+    description: >-
+      Space-separated ebuild list resolved by the filter job (the setup
+      action's ebuilds output); the iteration source of the resolution
+    default: ''
+
+outputs:
+  atoms:
+    description: >-
+      Newline-separated emerge atoms (one =category-pv per line), empty when
+      the package has nothing to build
+    value: ${{ steps.atoms.outputs.atoms }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve atoms
+      id: atoms
+      shell: bash
+      run: |
+        set -euo pipefail
+        pkgdir="${{ inputs.pkgdir }}"
+        atoms=""
+        for e in ${{ inputs.ebuilds }}; do
+          [[ "$e" == "$pkgdir"/*.ebuild ]] || continue
+          eb=$(basename "$e" .ebuild)
+          atoms+="=$pkgdir-${eb#$(basename "$pkgdir")-}"$'\n'
+        done
+        atoms=$(printf '%s' "$atoms" | sed '/^$/d' | sort -u)
+        if [[ -z "$atoms" ]]; then
+          echo "atoms=" >> "$GITHUB_OUTPUT"
+          echo "no ebuild of $pkgdir to build"
+          exit 0
+        fi
+        { echo "atoms<<EOATOMS"; echo "$atoms"; echo "EOATOMS"; } >> "$GITHUB_OUTPUT"
+        echo "building:"; echo "$atoms" | sed 's/^/  /'
