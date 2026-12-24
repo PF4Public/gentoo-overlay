@@ -7,7 +7,7 @@ EAPI=8
 ELECTRON_COMPAT=( 45 )
 ELECTRON_SLOT_DEFAULT="45"
 
-inherit desktop electron-r1 xdg-utils
+inherit desktop electron-r1 rust xdg-utils
 
 DESCRIPTION="Next-gen IDE for parallel agentic development"
 HOMEPAGE="https://github.com/stablyai/orca"
@@ -35,6 +35,7 @@ fi
 BDEPEND="
 	$(electron_gen_dep)
 	>=net-libs/nodejs-24[npm]
+	${RUST_DEPEND}
 	wayland? ( dev-libs/wayland )
 "
 
@@ -202,6 +203,24 @@ src_compile() {
 		-o "${jfldir}/journal-file-lock" || die
 	chmod 0755 "${jfldir}/journal-file-lock" || die
 
+	# Build the terminal-host PTY helper natively (upstream compiles it in Docker
+	# only to force an old glibc floor, which is irrelevant on Gentoo). It is a
+	# small standalone Rust crate (native/orca-terminal-host, own Cargo.lock;
+	# serde/serde_json/libc closure) that afterPack hard-requires in
+	# resources/bin, and extraResources stages it from .build/linux-<arch>/.
+	# cargo fetches the crate closure from crates.io like the pnpm store, so it
+	# rides the same build-online network access as the rest of the build; the
+	# rust eclass's pkg_setup puts the selected toolchain on PATH.
+	local thdir="native/orca-terminal-host"
+	local thbuild="${thdir}/.build/linux-${arch}"
+	mkdir -p "${thbuild}" || die
+	einfo "Building the terminal-host helper natively"
+	pushd "${thdir}" > /dev/null || die
+		CARGO_HOME="${T}/cargo-home" cargo build --release || die
+	popd > /dev/null || die
+	cp "${thdir}/target/release/orca-terminal-host" "${thbuild}/orca-terminal-host" || die
+	chmod 0755 "${thbuild}/orca-terminal-host" || die
+
 	# electron-builder must run with the SYSTEM node: the electron runtime's
 	# node wrapper breaks its yargs ("Unknown argument"). With pnpm,
 	# node_modules/.bin/electron-builder is a shell shim, so run the real CLI
@@ -261,6 +280,10 @@ src_install() {
 	# The journal-file-lock helper is likewise staged via extraResources into
 	# resources/bin; doins strips the exec bit, so restore it.
 	fperms 0755 "${mydir}/bin/journal-file-lock" || die
+
+	# The terminal-host helper is staged the same way (built natively in
+	# src_compile); restore its exec bit as well.
+	fperms 0755 "${mydir}/bin/orca-terminal-host" || die
 
 	# provider-exec is the process supervisor every POSIX provider CLI (the
 	# ACP agents) launches through — there is no fallback launcher, so without
