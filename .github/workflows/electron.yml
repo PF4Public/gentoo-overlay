@@ -1033,6 +1033,18 @@ jobs:
               export PKG_CONFIG_PATH=
               tool=$(ninja -C out/Release -t rules 2>/dev/null | grep -m1 -oE "x86_64-pc-linux-gnu-clang\+\+-[0-9]+")
               echo "toolchain: tool=${tool:-none} resolved=$(command -v "${tool:-__none__}" 2>/dev/null || echo NOT-FOUND)"
+              # The metagen harvest runs gn desc, which re-evaluates the
+              # build files; that re-evaluation reads the compiler toolchain
+              # the ebuild exports as CC/CXX (CHOST-prefixed, slot-suffixed).
+              # The PATH prepend above only makes those wrappers findable by
+              # the ninja rules - export the vars themselves so the build-file
+              # re-evaluation sees the same toolchain the portage-driven
+              # phases do; without them gn desc exits 1 in this bare exec.
+              if [[ -n "$tool" ]]; then
+                export CXX="$tool"
+                export CC="${tool/++/}"
+              fi
+              export CHOST="x86_64-pc-linux-gnu"
               ninja -C out/Release -k0 -j"$(nproc)" $(tr "\n" " " < /workspace/objects-live.txt)
             ' \
             2>&1 | tee -a selective.log || rc=${PIPESTATUS[0]}
