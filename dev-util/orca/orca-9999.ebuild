@@ -72,8 +72,12 @@ src_prepare() {
 	#               orca-sidecar, orca-terminal-host).
 	#   afterPack:  verifyLinuxGlibcFloor (hard-fails if any bundled native
 	#               binary, e.g. node-pty's pty.node, needs glibc > 2.31), the
-	#               Wayland helper finalize, and main-runtime-deps / skills-CLI
-	#               / daemon-boot / plugin / web-client checks.
+	#               Wayland helper finalize, the precompiled main compile-cache
+	#               generation (the overlay's electron 45.5.0 runtime embeds node
+	#               v24.22.3, whose uid-split compile cache cannot satisfy the
+	#               generator's version-tag pattern — see the patch), and
+	#               main-runtime-deps / skills-CLI / daemon-boot / plugin /
+	#               web-client checks.
 	# A native Gentoo build links the host glibc, so a locally-compiled
 	# pty.node requires GLIBC_2.34+ and the 2.31 floor check fails. Upstream
 	# builds the native pieces inside Docker against Ubuntu 20.04 to hit that
@@ -84,7 +88,7 @@ src_prepare() {
 	# matches on both trees (a no-op where the line is absent).
 	sed -i '/^    verifyPackagedPluginTypings(resourcesDir)$/d' \
 		config/electron-builder.config.cjs || die
-	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r5.patch" || die
+	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r6.patch" || die
 
 	# The Wayland clipboard helper is only used on native Wayland. Without the
 	# flag, strip its extraResources entry so electron-builder does not fail on
