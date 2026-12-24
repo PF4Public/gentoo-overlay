@@ -68,9 +68,6 @@ src_prepare() {
 
 src_compile() {
 	electron-r1_env_setup
-	# Metro's workers OOM on the generated ws-outbound.aot.js validator with
-	# the default heap (upstream CI pins the same limit).
-	export NODE_OPTIONS="--max-old-space-size=4096"
 	export CI=1
 	export EXPO_NO_TELEMETRY=1
 	# onnxruntime-node's install script would download a CUDA build from
@@ -87,21 +84,40 @@ src_compile() {
 	npm ci --no-progress || die
 
 	# = upstream build:desktop, split out so electron-builder can run with the
-	# system node below.
-	# 1. app workspace deps (highlight, client, plugin, expo-two-way-audio)
-	npm run build:app-deps || die
+	# system node below. Upstream fans the workspace builds out with
+	# concurrently (three tsc trees at once under build:app-deps, four under
+	# build:server-deps:clean); the 16 GiB CI runners died with a runner
+	# shutdown right after such a fan-out phase (2026-12-23 runs), so the
+	# same graph is built here in sequence — one tsc tree at a time — with
+	# app-deps folded into the server-stack pass (its workspaces are a
+	# subset, and upstream's build:desktop builds them twice anyway).
+	# 1. the server stack (protocol, relay, highlight, expo-two-way-audio,
+	#    client, plugin, server, cli)
+	npm run build:protocol:clean || die
+	npm run build:relay:clean || die
+	npm run build:highlight:clean || die
+	npm run build --workspace=@getpaseo/expo-two-way-audio || die
+	npm run clean --workspace=@getpaseo/client || die
+	npm run build:only --workspace=@getpaseo/client || die
+	npm run build:plugin:clean || die
+	npm run build:clean --workspace=@getpaseo/server || die
+	npm run build:clean --workspace=@getpaseo/cli || die
 
 	# 2. the Expo web export that the desktop app loads via the paseo://
-	#    protocol
+	#    protocol. Metro's workers OOM on the generated ws-outbound.aot.js
+	#    validator with node's default heap (upstream pins the same limit on
+	#    its macOS runners), so this step alone runs with the raised heap.
 	pushd packages/app > /dev/null || die
-		PASEO_WEB_PLATFORM=electron npx expo export --platform web || die
+		NODE_OPTIONS="--max-old-space-size=4096" PASEO_WEB_PLATFORM=electron \
+			npx expo export --platform web || die
 	popd > /dev/null || die
 
-	# 3. the server stack (protocol, client, highlight, plugin, relay,
-	#    server, cli)
-	npm run build:server:clean || die
+	# Pre-compress the web export (.br/.gz beside each asset; the daemon's
+	# web server serves the compressed variants when the client accepts
+	# them) — upstream's build:desktop runs this before packaging.
+	node scripts/precompress-assets.mjs packages/app/dist || die
 
-	# 4. the desktop main process (tsc)
+	# 3. the desktop main process (tsc)
 	npm run build:main --workspace=@getpaseo/desktop || die
 
 	local myarch=x64
