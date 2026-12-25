@@ -248,7 +248,7 @@ src_prepare() {
 	# or bit-cast); upstream main still carries the bug
 	if use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" \
 		"${S}/engine/src/prefill/wmma_gemm.cu"; then
-		eapply "${FILESDIR}/wmma-bf16-r3.patch"
+		eapply "${FILESDIR}/wmma-bf16-r4.patch"
 	fi
 
 	# the ebuild provides updates: disable both the tauri app updater (no
@@ -291,6 +291,13 @@ src_configure() {
 		# puts /usr/include ahead of the C++ standard headers and breaks
 		# gcc-16's #include_next <math.h> (#544)
 		-DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON
+		# the packager's ELF audit (tools/packaging/elf_check.py) refuses a
+		# binary whose RUNPATH/RPATH is not $ORIGIN-based (the build
+		# machine's toolkit dir would not exist on the target PC); the
+		# imported toolkit libs are in the ldconfig cache, so build with
+		# the install rpath from the start
+		-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
+		-DCMAKE_INSTALL_RPATH='$ORIGIN'
 	)
 	# portable: the AVX2-baseline ggml-cpu instead of the build host's
 	# -march=native; strata's own kernels are per-file and CPU-dispatched

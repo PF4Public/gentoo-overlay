@@ -1,0 +1,138 @@
+--- a/engine/include/strata/kernels/hip_unsloth_wmma.hpp
++++ b/engine/include/strata/kernels/hip_unsloth_wmma.hpp
+@@ -169,7 +169,7 @@ template <>
+ struct WmmaWave32<__bf16> {
+ #if STRATA_HIP_UNSLOTH_WMMA_GFX12
+     static constexpr int kFragElems = 8;
+-    using frag_t = __bf16 __attribute__((ext_vector_type(8)));
++    using frag_t = short __attribute__((ext_vector_type(8)));
+     __device__ static __forceinline__ frag_t load_frag(const __bf16* p) {
+         const uint4 v = *reinterpret_cast<const uint4*>(p);
+         const uint32_t w[4] = {v.x, v.y, v.z, v.w};
+@@ -186,7 +186,7 @@ struct WmmaWave32<__bf16> {
+     }
+ #elif STRATA_HIP_UNSLOTH_WMMA_GFX11
+     static constexpr int kFragElems = 16;
+-    using frag_t = __bf16 __attribute__((ext_vector_type(16)));
++    using frag_t = short __attribute__((ext_vector_type(16)));
+     __device__ static __forceinline__ frag_t load_frag(const __bf16* p) {
+         const uint4 a = *reinterpret_cast<const uint4*>(p);
+         const uint4 b = *reinterpret_cast<const uint4*>(p + 8);
+--- a/engine/src/prefill/kernels.cu
++++ b/engine/src/prefill/kernels.cu
+@@ -4306,7 +4306,7 @@
+ // mix (x_c = R * rs * w, sum of x_c * sigmoid(gated_c), / 4) runs in registers, in gr_mix_r_kernel's order.  The
+ // GEMM sums K in another order than hipBLASLt: rounding-level, hence opt-in and quality-gated.
+ #if defined(__HIPCC__)
+-typedef __bf16 um_b16 __attribute__((ext_vector_type(16)));
++typedef short um_b16 __attribute__((ext_vector_type(16)));
+ typedef float um_f8 __attribute__((ext_vector_type(8)));
+ __device__ __forceinline__ um_f8 um_wmma(um_b16 a, um_b16 b, um_f8 c) {
+ #if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1103__) || defined(__gfx1150__) || defined(__gfx1151__) || defined(__gfx1152__)
+@@ -4404,7 +4404,7 @@
+ }
+ 
+ // STRATA_R9700_Q4 (gfx1201): RDNA 4 wave32 WMMA fused HC up + gr_mix_r (eliminates 134 MB/sublayer `gated` write+read!).
+-typedef __bf16   um_b8 __attribute__((ext_vector_type(8)));
++typedef short   um_b8 __attribute__((ext_vector_type(8)));
+ typedef _Float16 um_h8 __attribute__((ext_vector_type(8)));
+ __device__ __forceinline__ um_f8 um_wmma_b12(um_b8 a, um_b8 b, um_f8 c) {
+ #if defined(__GFX12__)
+--- a/engine/src/prefill/wmma_gemm.cu
++++ b/engine/src/prefill/wmma_gemm.cu
+@@ -86,7 +86,7 @@
+ 
+ template <>
+ struct WmmaTraits<__bf16> {
+-    using vec_t = __bf16 __attribute__((ext_vector_type(16)));
++    using vec_t = short __attribute__((ext_vector_type(16)));
+     __device__ static inline v8fp32 mma(vec_t a, vec_t b, v8fp32 c) {
+ #if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1103__) || defined(__gfx1150__) || defined(__gfx1151__) || defined(__gfx1152__)
+         return __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32(a, b, c);
+@@ -505,7 +505,7 @@ __global__ void __launch_bounds__(256) kernel_bk64(const _Float16* __restrict__
+ // so xn16 is read once.  128 x 128 blocks, the BK 64 single-buffer scheme of kernel_bk64.  s23/hcdown_probe.hip,
+ // 16K tokens: 3.60 / 3.77 ms (hipBLASLt in the engine: down 6.78 + inject 1.81).  FP32 accumulation in another k
+ // order than hipBLASLt: rounding-level.
+-typedef __bf16 hb16 __attribute__((ext_vector_type(16)));
++typedef short hb16 __attribute__((ext_vector_type(16)));
+ __device__ __forceinline__ hb16 bfrag(const uint16_t* p) {
+     const uint4 a = *reinterpret_cast<const uint4*>(p), b = *reinterpret_cast<const uint4*>(p + 8);
+     const uint32_t w[8] = {a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w};
+--- a/engine/src/kernels/cuda/native_bf16.cu
++++ b/engine/src/kernels/cuda/native_bf16.cu
+@@ -654,7 +654,7 @@
+         return;
+     }
+ 
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     // Each wave handles 256 K-elements (k0 = wave * 256) in 16 steps of 16 -> 16 BF16 WMMAs!
+     // Stage X_bf16[16 tokens][256 K] per wave? Better: 16*2048*2 = 64 KB is too big; stream 256 K per CTA?
+@@ -734,7 +734,7 @@
+     const uint16_t* __restrict__ w, float* __restrict__ y, int64_t ldy,
+     int n_in, int n_tok) {
+ #if defined(__HIP_DEVICE_COMPILE__) && (defined(__gfx1200__) || defined(__gfx1201__))
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     const int tid  = (int) threadIdx.x;
+     const int wave = tid >> 5;
+@@ -854,7 +854,7 @@
+         return;
+     }
+ 
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     const int l16 = lane & 15;
+     const int hi  = lane >> 4;
+@@ -939,7 +939,7 @@
+     int n_in, int n_tok) {
+ #if defined(__HIP_DEVICE_COMPILE__) && (defined(__gfx1200__) || defined(__gfx1201__))
+     constexpr int kRows = MTILE * 16;
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     const int tid  = (int) threadIdx.x;
+     const int wave = tid >> 5;
+--- a/engine/src/kernels/cuda/shared_expert.cu
++++ b/engine/src/kernels/cuda/shared_expert.cu
+@@ -1318,7 +1318,7 @@
+     RouterSharedCoopArgsR97 a, float* __restrict__ router_part,
+     uint32_t* __restrict__ bar, int n_tok, int vsort_mode) {
+ #if R97_SH_HAS_WMMA
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     constexpr int kRows = MTILE * 16;
+     constexpr int kPad  = 264;
+--- a/engine/src/kernels/cuda/verify_kernels.cu
++++ b/engine/src/kernels/cuda/verify_kernels.cu
+@@ -1295,7 +1295,7 @@
+     const float* __restrict__ dt, const float* __restrict__ ssm_a,
+     float* __restrict__ gate, float* __restrict__ beta, int n_tok) {
+ #if defined(__HIP_DEVICE_COMPILE__) && (defined(__gfx1200__) || defined(__gfx1201__))
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     const int tid  = (int) threadIdx.x;
+     const int wave = tid >> 5;
+@@ -1380,7 +1380,7 @@
+     const float* __restrict__ dt, const float* __restrict__ ssm_a,
+     float* __restrict__ gate, float* __restrict__ beta, int n_tok) {
+ #if defined(__HIP_DEVICE_COMPILE__) && (defined(__gfx1200__) || defined(__gfx1201__))
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     const int tid  = (int) threadIdx.x;
+     const int wave = tid >> 5;
+@@ -5711,7 +5711,7 @@
+     float* __restrict__ ab_part, float* __restrict__ sq_half, uint32_t* __restrict__ bar,
+     int n_tok) {
+ #if defined(__HIP_DEVICE_COMPILE__) && (defined(__gfx1200__) || defined(__gfx1201__))
+-    using bf16x8_t = __bf16 __attribute__((ext_vector_type(8)));
++    using bf16x8_t = short __attribute__((ext_vector_type(8)));
+     using f32x8_t  = float  __attribute__((ext_vector_type(8)));
+     constexpr int NT    = EXACT ? 256 : 512;
+     constexpr int NW    = NT >> 5;       // 8 (EXACT) or 16 (FAST)
