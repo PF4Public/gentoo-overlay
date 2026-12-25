@@ -101,23 +101,22 @@ runs:
         fi
         echo "using generation $GEN"
 
-        # list the generation's chunks before downloading: the artifact list
-        # is newest-first and one save uploads its chunks within minutes, so
-        # a couple of pages cover any set (five at most); only chunks that
-        # exist get downloaded, so the unused slots of a set produce no
-        # artifact-not-found errors
+        # find the generation's chunks by exact artifact name, one query per
+        # slot: deps-save splits into 1900m slots -00..-19 (20-slot limit)
+        # and uploads each existing slot. The unfiltered artifact list is
+        # newest-first, so a generation that has not been superseded for a
+        # while sinks past the listing window (the repo now holds 800+
+        # artifacts) and position-based lookup misses it; the name query is
+        # position-independent. Query slots in order and stop at the first
+        # missing one: a set is contiguous from 00, and a gap means a partial
+        # set the sha256 below would reject anyway.
         mkdir -p deps-chunks
         chunks=()
-        page=1
-        while [[ $page -le 5 ]]; do
-          mapfile -t rows < <(gh_api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100&page=$page" \
-            --jq ".artifacts[] | select(.name | startswith(\"${p}-deps-${GEN}-\")) | [.id, .name] | @tsv" || true)
-          if [[ ${#rows[@]} -gt 0 ]]; then
-            chunks+=("${rows[@]}")
-          elif [[ ${#chunks[@]} -gt 0 ]]; then
-            break
-          fi
-          page=$((page + 1))
+        for i in $(seq -w 0 19); do
+          row=$(gh_api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=${p}-deps-${GEN}-${i}&per_page=1" \
+            --jq '(.artifacts[0] // empty) | [.id, .name] | @tsv' || true)
+          [[ -z "$row" ]] && break
+          chunks+=("$row")
         done
         if [[ ${#chunks[@]} -eq 0 ]]; then
           echo "WARNING: no chunks found for generation $GEN, starting cold" >&2
