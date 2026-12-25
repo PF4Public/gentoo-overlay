@@ -798,6 +798,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PV: ${{ needs.resolve.outputs.pv }}
           BIN: ${{ needs.resolve.outputs.bin }}
+          USE_FLAGS: ${{ needs.resolve.outputs.use }}
         run: |
           set -euo pipefail
           release="cromite/${PV}"
@@ -823,7 +824,9 @@ jobs:
             echo "creating ${release} with ${files[*]}"
             gh release create "$release" \
               --title "$PV" \
-              --notes "cromite ${PV}, built by the ${GITHUB_SHA:0:7} release workflow" \
+              --notes "cromite ${PV}, built by the [release workflow run ${GITHUB_RUN_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})
+
+          USE: ${USE_FLAGS}" \
               "${files[@]}"
           fi
 
