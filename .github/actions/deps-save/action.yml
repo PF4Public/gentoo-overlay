@@ -324,11 +324,10 @@ runs:
         p="${{ inputs.prefix }}"
         declare -A live
         page=1
-        while [[ $page -le 10 ]]; do
+        while [[ $page -le 100 ]]; do
           mapfile -t rows < <(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100&page=${page}" \
             --jq '.artifacts[] | [.id, .name, .workflow_run.id] | @tsv' 2>/dev/null || true)
           [[ ${#rows[@]} -eq 0 ]] && break
-          found=0
           for row in "${rows[@]}"; do
             IFS=$'\t' read -r id name runid <<< "$row"
             [[ "$name" == "${p}-deps-"* && "$name" != "${p}-deps-meta" ]] || continue
@@ -347,12 +346,8 @@ runs:
                 continue
               fi
             fi
-            found=1
             echo "deleting superseded artifact $id ($name)"
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id" || true
           done
-          # pages are newest-first; a page with nothing deletable means the
-          # older pages hold no superseded sets either
-          [[ $found -eq 1 ]] || break
           page=$((page + 1))
         done
