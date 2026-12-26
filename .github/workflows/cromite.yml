@@ -1542,23 +1542,30 @@ jobs:
           if git ls-remote --exit-code origin "refs/tags/${tag}" > /dev/null; then
             # an existing tag does not mean the version is out: the release
             # object can be empty (its only asset removed, or a publish that
-            # never completed). Check the binary the release run publishes -
-            # start-release dispatches the regular variant, x86-64.tar.bz2;
-            # when it is missing, drop the stale tag (remote and local copy)
-            # and fall through to the re-point path below.
-            if gh release view "${tag}" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'x86-64.tar.bz2'; then
-              echo "tag ${tag} exists and the release carries x86-64.tar.bz2, the version is already out"
+            # never completed). A release counts as out when it carries the
+            # binary - the regular or the debug tarball, single or split into
+            # parts (GitHub's 2 GiB per-asset cap); a debug-only release is a
+            # complete release too. Only an asset-less object is stale: drop
+            # its tag (remote and local copy) and fall through to the re-point
+            # path below.
+            if gh release view "${tag}" --json assets --jq '.assets[].name' 2>/dev/null | grep -qE '^x86-64(-debug)?\.tar\.bz2(\.[0-9]+)?$'; then
+              echo "tag ${tag} exists and the release carries its binary, the version is already out"
               exit 0
             fi
-            echo "tag ${tag} exists but the release carries no x86-64.tar.bz2, dropping the stale tag"
+            echo "tag ${tag} exists but the release carries no binary, dropping the stale tag"
             git push origin --delete "refs/tags/${tag}"
             git tag -d "${tag}" 2>/dev/null || true
           fi
           # Tag the tip of master, not the tested commit: a tag carrying
           # workflow files older than master's trips GitHub's App push
           # protection - and no permissions key can grant it - while the tip
-          # always contains the tested ebuild.
-          git tag -a "${tag}" "origin/master" -m "cromite ${pv} release (test run ${GITHUB_RUN_ID})"
+          # always contains the tested ebuild. Resolve the tip from the
+          # remote: actions/checkout force-resets origin/master to the run's
+          # SHA, so the remote-tracking ref sits on the tested commit (which a
+          # long chain may have left behind the real tip); fetch master so the
+          # tagged commit is present locally.
+          git fetch --no-tags --prune --no-recurse-submodules origin master
+          git tag -a "${tag}" "FETCH_HEAD" -m "cromite ${pv} release (test run ${GITHUB_RUN_ID})"
           git push origin "${tag}"
           # token pushes do not trigger other workflows, so dispatch the
           # release explicitly; --ref checks out the tag so it resolves
