@@ -1,3 +1,6 @@
+Taken from
+https://github.com/qvint/ungoogled-chromium-fedora/commit/a68fdd679566da5134d916776f14e00c8e6a8042
+
 --- a/chrome/tools/convert_dict/BUILD.gn
 +++ b/chrome/tools/convert_dict/BUILD.gn
 @@ -65,6 +65,7 @@
