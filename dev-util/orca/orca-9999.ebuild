@@ -130,6 +130,12 @@ src_prepare() {
 	# "worker spawn failed". Make the resolver fall back to the module-relative
 	# path (the virtual asar dir) when the resourcesPath candidate is absent.
 	patch -p1 -i "${FILESDIR}/worker-entry-path-resources-fallback-r1.patch" || die
+
+	# The native helper manifests enable the unstable trim-paths profile feature
+	# (upstream comment: "needs Cargo 1.101+"); the tree's cargo is older and fails
+	# to parse the manifests, so drop the key - it only trims build-machine paths
+	# out of the shipped binaries.
+	sed -i '/^trim-paths = /d' native/*/Cargo.toml || die
 }
 
 src_compile() {
