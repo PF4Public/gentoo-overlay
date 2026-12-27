@@ -299,7 +299,9 @@ src_unpack() {
 		dotnet-pkg_src_unpack
 		# the live tree's UI deps, installed at build time (build-online);
 		# the released ebuilds unpack the prebuilt node_modules distfile
-		( cd "${S}" && yarn install --frozen-lockfile ) || die
+		# yarn's global-bin-folder probe mkdirs /usr/local/bin on every invocation;
+		# the sandbox denies it where the directory is missing, so PREFIX redirects (#557)
+		( cd "${S}" && PREFIX="${T}" yarn install --frozen-lockfile ) || die
 	else
 		# dotnet-pkg_src_unpack unpacks the source and the
 		# ${P}-deps.tar.xz distfile (the prebuilt UI node_modules)
@@ -316,7 +318,9 @@ src_compile() {
 	dotnet-pkg_src_compile
 	chmod 755 "${DOTNET_PKG_OUTPUT}/ffprobe" || die
 
-	yarn run build --env production --no-stats || die
+	# yarn's global-bin-folder probe mkdirs /usr/local/bin on every invocation;
+	# the sandbox denies it where the directory is missing, so PREFIX redirects (#557)
+	PREFIX="${T}" yarn run build --env production --no-stats || die
 	cp -r "${S}/_output/UI" "${DOTNET_PKG_OUTPUT}" || die
 }
 
