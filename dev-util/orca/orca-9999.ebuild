@@ -136,6 +136,13 @@ src_prepare() {
 	# to parse the manifests, so drop the key - it only trims build-machine paths
 	# out of the shipped binaries.
 	sed -i '/^trim-paths = /d' native/*/Cargo.toml || die
+
+	# terminal-host uses slice::split_once, stabilized only in Rust 1.101 while the
+	# tree's rustc is older; gate the feature at the crate root and build through
+	# the bootstrap channel (RUSTC_BOOTSTRAP=1 in src_compile) until the tree's
+	# rust catches up - the same uneasy alliance the cromite ebuild makes.
+	sed -i '1i #![feature(slice_split_once)]' \
+		native/orca-terminal-host/src/main.rs || die
 }
 
 src_compile() {
@@ -226,7 +233,7 @@ src_compile() {
 	mkdir -p "${thbuild}" || die
 	einfo "Building the terminal-host helper natively"
 	pushd "${thdir}" > /dev/null || die
-		CARGO_HOME="${T}/cargo-home" cargo build --release || die
+		CARGO_HOME="${T}/cargo-home" RUSTC_BOOTSTRAP=1 cargo build --release || die
 	popd > /dev/null || die
 	cp "${thdir}/target/release/orca-terminal-host" "${thbuild}/orca-terminal-host" || die
 	chmod 0755 "${thbuild}/orca-terminal-host" || die
