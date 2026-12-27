@@ -83,11 +83,17 @@ NUGETS="
 	microsoft.extensions.primitives@10.0.16
 	microsoft.extensions.primitives@8.0.0
 	microsoft.identitymodel.abstractions@8.19.2
+	microsoft.identitymodel.abstractions@8.26.0
 	microsoft.identitymodel.jsonwebtokens@8.19.2
+	microsoft.identitymodel.jsonwebtokens@8.26.0
 	microsoft.identitymodel.logging@8.19.2
+	microsoft.identitymodel.logging@8.26.0
 	microsoft.identitymodel.protocols@8.19.2
+	microsoft.identitymodel.protocols@8.26.0
 	microsoft.identitymodel.protocols.openidconnect@8.19.2
+	microsoft.identitymodel.protocols.openidconnect@8.26.0
 	microsoft.identitymodel.tokens@8.19.2
+	microsoft.identitymodel.tokens@8.26.0
 	microsoft.netcore.platforms@1.1.0
 	microsoft.net.test.sdk@18.13.0
 	microsoft.openapi@2.7.5
@@ -146,6 +152,7 @@ NUGETS="
 	system.diagnostics.eventlog@6.0.0
 	system.drawing.common@6.0.0
 	system.identitymodel.tokens.jwt@8.19.2
+	system.identitymodel.tokens.jwt@8.26.0
 	system.io.filesystem.accesscontrol@5.0.0
 	system.security.cryptography.pkcs@10.0.13
 	system.security.cryptography.pkcs@10.0.16
