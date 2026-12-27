@@ -315,7 +315,9 @@ src_unpack() {
 		dotnet-pkg_src_unpack
 		# the live tree's UI deps, installed at build time (build-online);
 		# the released ebuilds unpack the prebuilt node_modules distfile
-		( cd "${S}" && yarn install --frozen-lockfile ) || die
+		# yarn's global-bin-folder probe mkdirs /usr/local/bin on every invocation;
+		# the sandbox denies it where the directory is missing, so PREFIX redirects (#557)
+		( cd "${S}" && PREFIX="${T}" yarn install --frozen-lockfile ) || die
 	else
 		# dotnet-pkg_src_unpack unpacks the source and the
 		# ${P}-deps.tar.xz distfile (the prebuilt UI node_modules)
@@ -334,10 +336,12 @@ src_compile() {
 
 	# develop migrated the UI to vite, whose build script does not take the
 	# old --env/--no-stats flags; the release tags still use the old script
+	# yarn's global-bin-folder probe mkdirs /usr/local/bin on every invocation;
+	# the sandbox denies it where the directory is missing, so PREFIX redirects (#557)
 	if [[ ${PV} = *9999* ]]; then
-		yarn run build || die
+		PREFIX="${T}" yarn run build || die
 	else
-		yarn run build --env production --no-stats || die
+		PREFIX="${T}" yarn run build --env production --no-stats || die
 	fi
 	cp -r "${S}/_output/UI" "${DOTNET_PKG_OUTPUT}" || die
 }

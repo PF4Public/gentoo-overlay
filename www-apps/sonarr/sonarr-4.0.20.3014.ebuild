@@ -477,7 +477,9 @@ src_compile() {
 	dotnet-pkg_src_compile
 	chmod 755 "${DOTNET_PKG_OUTPUT}/ffprobe" || die
 
-	yarn run build --env production --no-stats || die
+	# yarn's global-bin-folder probe mkdirs /usr/local/bin on every invocation;
+	# the sandbox denies it where the directory is missing, so PREFIX redirects (#557)
+	PREFIX="${T}" yarn run build --env production --no-stats || die
 	cp -r "${S}/_output/UI" "${DOTNET_PKG_OUTPUT}" || die
 }
 
