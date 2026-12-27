@@ -755,26 +755,30 @@ src_configure() {
 	electron-r1_env_setup
 	einfo "Installing node_modules"
 	npm install corepack
-	node_modules/.bin/yarn config set disable-self-update-check true || die
-	node_modules/.bin/yarn config set nodedir /usr/include/electron-${ELECTRON_SLOT}/node || die
+	# yarn's global-bin-folder probe mkdirs /usr/local/bin on every invocation;
+	# the sandbox denies it where the directory is missing, so PREFIX redirects (#557)
+	PREFIX="${T}" node_modules/.bin/yarn config set disable-self-update-check true || die
+	PREFIX="${T}" node_modules/.bin/yarn config set nodedir /usr/include/electron-${ELECTRON_SLOT}/node || die
 	if ! use build-online; then
 		ONLINE_OFFLINE="--offline"
-		node_modules/.bin/yarn config set yarn-offline-mirror "${DISTDIR}" || die
+		PREFIX="${T}" node_modules/.bin/yarn config set yarn-offline-mirror "${DISTDIR}" || die
 	fi
-	node_modules/.bin/yarn install --frozen-lockfile ${ONLINE_OFFLINE} --no-progress || die
+	PREFIX="${T}" node_modules/.bin/yarn install --frozen-lockfile ${ONLINE_OFFLINE} --no-progress || die
 
 }
 
 src_compile() {
 	electron-r1_env_setup
 	npm install corepack
-	node_modules/.bin/yarn config set disable-self-update-check true || die
-	node_modules/.bin/yarn config set nodedir /usr/include/electron-${ELECTRON_SLOT}/node || die
+	# yarn's global-bin-folder probe mkdirs /usr/local/bin on every invocation;
+	# the sandbox denies it where the directory is missing, so PREFIX redirects (#557)
+	PREFIX="${T}" node_modules/.bin/yarn config set disable-self-update-check true || die
+	PREFIX="${T}" node_modules/.bin/yarn config set nodedir /usr/include/electron-${ELECTRON_SLOT}/node || die
 	if ! use build-online; then
 		ONLINE_OFFLINE="--offline"
-		node_modules/.bin/yarn config set yarn-offline-mirror "${DISTDIR}" || die
+		PREFIX="${T}" node_modules/.bin/yarn config set yarn-offline-mirror "${DISTDIR}" || die
 	fi
-	node_modules/.bin/yarn build || die
+	PREFIX="${T}" node_modules/.bin/yarn build || die
 
 	einfo "Manually preparing app.asar"
 	local distdir="dist/linux-unpacked/resources"
@@ -784,7 +788,7 @@ src_compile() {
 	cp package.json yarn.lock ${distdir} || die
 	pushd ${distdir} &> /dev/null || die
 		npm install corepack
-		node_modules/.bin/yarn install ${ONLINE_OFFLINE} --production --no-progress --frozen-lockfile || die
+		PREFIX="${T}" node_modules/.bin/yarn install ${ONLINE_OFFLINE} --production --no-progress --frozen-lockfile || die
 	popd &> /dev/null || die
 	rm ${distdir}/yarn.lock || die
 
