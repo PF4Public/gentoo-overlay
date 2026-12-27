@@ -147,7 +147,7 @@ src_compile() {
 	mkdir "$T/pnpm" || die
 	pushd "$T/pnpm" > /dev/null || die
 		npm init -y || die
-		npm install pnpm yarn || die
+		npm install pnpm || die
 	popd > /dev/null || die
 	einfo "Using node $(node --version) and pnpm $(pnpm --version) ($(command -v pnpm))"
 	pnpm install --no-frozen-lockfile || die
