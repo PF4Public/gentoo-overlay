@@ -1171,11 +1171,11 @@ src_prepare() {
 		# several of these build on the same files, so the order is significant.
 		PATCHES+=(
 			"${FILESDIR}/cromite/bromite-build-utils.patch"
-			"${FILESDIR}/cromite/Add-cromite-flags-support-r1.patch"
+			"${FILESDIR}/cromite/Add-cromite-flags-support-r2.patch"
 			"${FILESDIR}/cromite/Battery-API-return-nothing.patch"
 			"${FILESDIR}/cromite/Multiple-fingerprinting-mitigations.patch"
 			"${FILESDIR}/cromite/Add-flag-to-configure-maximum-connections-per-host.patch"
-			"${FILESDIR}/cromite/Add-a-proxy-configuration-page.patch"
+			"${FILESDIR}/cromite/Add-a-proxy-configuration-page-r1.patch"
 			"${FILESDIR}/cromite/Enable-StrictOriginIsolation-and-SitePerProcess.patch"
 			"${FILESDIR}/cromite/Reduce-HTTP-headers-in-DoH-requests-to-bare-minimum.patch"
 			"${FILESDIR}/cromite/Client-hints-overrides.patch"
@@ -1184,14 +1184,14 @@ src_prepare() {
 			"${FILESDIR}/cromite/Remove-navigator.connection-info.patch"
 			"${FILESDIR}/cromite/AudioBuffer-AnalyserNode-fp-mitigations.patch"
 			"${FILESDIR}/cromite/Fonts-fingerprinting-mitigation.patch"
-			"${FILESDIR}/cromite/Content-settings-infrastructure.patch"
+			"${FILESDIR}/cromite/Content-settings-infrastructure-r1.patch"
 			"${FILESDIR}/cromite/Add-autoplay-site-setting.patch"
 			"${FILESDIR}/cromite/Site-setting-for-images.patch"
-			"${FILESDIR}/cromite/JIT-site-settings.patch"
+			"${FILESDIR}/cromite/JIT-site-settings-r1.patch"
 			"${FILESDIR}/cromite/Add-webGL-site-setting.patch"
 			"${FILESDIR}/cromite/Add-webRTC-site-settings.patch"
 			"${FILESDIR}/cromite/Show-site-settings-for-cookies-javascript-and-ads.patch"
-			"${FILESDIR}/cromite/Viewport-Protection-flag.patch"
+			"${FILESDIR}/cromite/Viewport-Protection-flag-r1.patch"
 			"${FILESDIR}/cromite/Revert-remove-allowscript-content-setting-secondary-url.patch"
 			"${FILESDIR}/cromite/Timezone-customization.patch"
 			"${FILESDIR}/cromite/Disable-speechSynthesis-getVoices-API.patch"
@@ -1199,7 +1199,7 @@ src_prepare() {
 			"${FILESDIR}/cromite/Disable-Feeback-Collector.patch"
 			"${FILESDIR}/cromite/Disable-remote-altsvc-for-h3-connections.patch"
 			"${FILESDIR}/cromite/Enables-deactivation-of-the-js-debugger-statement.patch"
-			"${FILESDIR}/cromite/Protect-keyboard-geometry-on-Android.patch"
+			"${FILESDIR}/cromite/Protect-keyboard-geometry-on-Android-r1.patch"
 		)
 	fi
 
