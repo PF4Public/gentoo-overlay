@@ -169,13 +169,18 @@ src_compile() {
 		npm install pnpm || die
 	popd > /dev/null || die
 	einfo "Using node $(node --version) and pnpm $(pnpm --version) ($(command -v pnpm))"
-	pnpm install --no-frozen-lockfile || die
+	# Frozen: the main build's byte-budget ratchets (config/build-plugins/) are
+	# sized against the lockfile-pinned dependency versions orca's CI builds
+	# with; floating resolution grows the worker closures past them. Main's CI
+	# enforces lockfile sync, so a frozen install cannot desync on this branch.
+	pnpm install --frozen-lockfile || die
 
 	# The mobile web app is a separate pnpm workspace (mobile/ carries its own
 	# lockfile) that the desktop serves; install it so build:mobile-web can
 	# resolve react-native-web / expo-router.
 	pushd mobile > /dev/null || die
-		pnpm install --no-frozen-lockfile || die
+		# frozen for the same reason as the root install above
+		pnpm install --frozen-lockfile || die
 	popd > /dev/null || die
 
 	# Build the JS targets: CLI, electron-vite bundles (main/preload/renderer),
