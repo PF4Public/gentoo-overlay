@@ -1049,6 +1049,13 @@ src_prepare() {
 
 		remove_compiler_builtins
 
+		# 160 adds -fno-module-local-hints unconditionally for clang (the
+		# TODO(crbug.com/587906184) block in build/config/compiler/BUILD.gn);
+		# system clang-23 predates the flag and rejects it ("unknown argument"),
+		# failing every TU. Strip it for the system toolchain — the bundled
+		# clang-24 leg keeps chromium's intended flag.
+		sed -i '/-fno-module-local-hints/d' build/config/compiler/BUILD.gn || die
+
 		# We can't rely on the eselect'd Rust to actually include rustfmt, so we'll point to the selected slot specifically.
 		local suffix=""
 		if [[ "${RUST_TYPE}" == "binary" ]]; then
