@@ -98,6 +98,9 @@ PPC64_HASH="fccedec8b13e2b874cda5746097065dac26286a2"
 # src_configure once dev-lang/rust-bin installs the component it fetches
 # (check on rust bump; as of 1.100.0 it only unpacks it during its own
 # build).
+# System-rust builds also fetch the rust-toolchain tarball: src_configure
+# stages its prebuilt rs_bindings_from_cc for the crubit root (the tool
+# never reads rust rmetas, so the prebuilt one works against system rust).
 SRC_URI="
 	bundled-toolchain? (
 		https://commondatastorage.googleapis.com/chromium-browser-clang/Linux_x64/clang-${BUNDLED_CLANG_VER}.tar.xz
@@ -112,6 +115,8 @@ SRC_URI="
 		https://gitlab.raptorengineering.com/raptor-engineering-public/chromium/openpower-patches/-/archive/${PPC64_HASH}/openpower-patches-${PPC64_HASH}.tar.bz2 -> chromium-openpower-${PPC64_HASH:0:10}.tar.bz2
 	)
 	!bundled-toolchain? (
+		https://commondatastorage.googleapis.com/chromium-browser-clang/Linux_x64/rust-toolchain-${BUNDLED_RUST_VER}-${BUNDLED_CLANG_VER%-*}.tar.xz
+			-> chromium-rust-toolchain-${RUST_SHORT_HASH}-${BUNDLED_CLANG_VER%-*}.tar.xz
 		amd64? (
 			https://static.rust-lang.org/dist/rustc-dev-1.97.1-x86_64-unknown-linux-gnu.tar.xz
 			https://static.rust-lang.org/dist/rustc-dev-1.98.1-x86_64-unknown-linux-gnu.tar.xz
@@ -935,7 +940,10 @@ src_prepare() {
 		"${FILESDIR}/chromium-157-metagen-libclang.patch"
 		"${FILESDIR}/chromium-160-private_verification_tokens-r1.patch"
 		"${FILESDIR}/chromium-157-system-typescript.patch"
-		"${FILESDIR}/chromium-160-cbor-fix.patch"
+		# 160 made cbor Rust-only (the C++ reader/writer are thin cbor::rust
+		# bindings), so this patch's forced C++ rewrite cannot compile; the
+		# vanilla rust path (web_package_rust, signed_web_bundles_rust) stands
+		# "${FILESDIR}/chromium-160-cbor-fix.patch"
 		"${FILESDIR}/chromium-157-qr-code-generator-cxx-fallback.patch"
 		"${FILESDIR}/chromium-160-gn-fixes.patch"
 		"${FILESDIR}/chromium-157-bindgen-libclang-paths.patch"
@@ -1180,7 +1188,7 @@ src_prepare() {
 			"${FILESDIR}/cromite/bromite-build-utils.patch"
 			"${FILESDIR}/cromite/Add-cromite-flags-support-r2.patch"
 			"${FILESDIR}/cromite/Battery-API-return-nothing.patch"
-			"${FILESDIR}/cromite/Multiple-fingerprinting-mitigations.patch"
+			"${FILESDIR}/cromite/Multiple-fingerprinting-mitigations-r1.patch"
 			"${FILESDIR}/cromite/Add-flag-to-configure-maximum-connections-per-host.patch"
 			"${FILESDIR}/cromite/Add-a-proxy-configuration-page-r1.patch"
 			"${FILESDIR}/cromite/Enable-StrictOriginIsolation-and-SitePerProcess.patch"
@@ -2188,6 +2196,17 @@ EOF
 
 		# The tool itself, in the canonical root the crubit gni points at
 		cp "${crubit_src}/target/release/cc_bindings_from_rs" "${crubit_root}/bin/" || die
+
+		# rs_bindings_from_cc never reads rust rmetas (it parses C++
+		# headers), so the prebuilt one from the rust-toolchain tarball
+		# runs against the system rust as-is; its crubit support headers
+		# match ${crubit_src} at CRUBIT_REVISION, so its generated
+		# bindings compile against the support sources staged below.
+		mkdir -p "${WORKDIR}/rust-toolchain-bin" || die
+		tar xJf "${DISTDIR}/chromium-rust-toolchain-${RUST_SHORT_HASH}-${BUNDLED_CLANG_VER%-*}.tar.xz" \
+			-C "${WORKDIR}/rust-toolchain-bin" bin/rs_bindings_from_cc \
+			|| die "Failed to unpack the prebuilt rs_bindings_from_cc"
+		cp "${WORKDIR}/rust-toolchain-bin/bin/rs_bindings_from_cc" "${crubit_root}/bin/" || die
 
 		# Support sources for //build/rust/crubit
 		mkdir -p "${crubit_root}/lib/third_party/crubit" || die

@@ -708,15 +708,15 @@ diff --git a/components/webui/flags/resources/app.css b/components/webui/flags/r
 diff --git a/components/webui/flags/resources/app.html.ts b/components/webui/flags/resources/app.html.ts
 --- a/components/webui/flags/resources/app.html.ts
 +++ b/components/webui/flags/resources/app.html.ts
-@@ -9,6 +9,7 @@ import type {AppElement} from './app.js';
+@@ -8,6 +8,7 @@
+ 
  export function getHtml(this: AppElement) {
-   // clang-format off
    return html`<!--_html_template_start_-->
 +<div id="appcontainer">
  <div id="header">
    <div class="flex-container">
      <div class="flex search-container">
-@@ -149,6 +150,32 @@ export function getHtml(this: AppElement) {
+@@ -144,6 +145,32 @@
          <div class="no-match" role="alert" hidden>$i18n{no-results}</div>
        </div>
  </if>
@@ -726,8 +726,8 @@ diff --git a/components/webui/flags/resources/app.html.ts b/components/webui/fla
 +
 +        <!-- Non default experiments. -->
 +        <div id="non-default-cromite-experiments">
-+          ${this.nonDefaultCromiteFeatures.map(feature => html`
-+            <flags-experiment id="${feature.internal_name}" .data="${feature}"
++          ${this.nonDefaultCromiteFeatures.map(item => html`
++            <flags-experiment id="${item.internal_name}" .data="${item}"
 +                @select-change="${this.onSelectChange_}"
 +                @textarea-change="${this.onTextareaChange_}"
 +                @input-change="${this.onInputChange_}">
@@ -736,8 +736,8 @@ diff --git a/components/webui/flags/resources/app.html.ts b/components/webui/fla
 +        </div>
 +        <!-- Experiments with default settings. -->
 +        <div id="cromite-experiments">
-+          ${this.defaultCromiteFeatures.map(feature => html`
-+            <flags-experiment id="${feature.internal_name}" .data="${feature}"
++          ${this.defaultCromiteFeatures.map(item => html`
++            <flags-experiment id="${item.internal_name}" .data="${item}"
 +                @select-change="${this.onSelectChange_}"
 +                @textarea-change="${this.onTextareaChange_}"
 +                @input-change="${this.onInputChange_}">
@@ -749,13 +749,12 @@ diff --git a/components/webui/flags/resources/app.html.ts b/components/webui/fla
      </div>
      <div id="needs-restart" ?show="${this.needsRestart}"
          role="${this.getNeedsRestartRole_()}">
-@@ -169,6 +196,7 @@ export function getHtml(this: AppElement) {
+@@ -164,5 +191,6 @@
      </div>
    </div>
  </div>
 +</div>
  <!--_html_template_end_-->`;
-   // clang-format on
  }
 diff --git a/components/webui/flags/resources/app.ts b/components/webui/flags/resources/app.ts
 --- a/components/webui/flags/resources/app.ts
