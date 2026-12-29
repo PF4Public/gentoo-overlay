@@ -939,6 +939,9 @@ src_prepare() {
 		# "${FILESDIR}/chromium-155-revert-to-rollup-wasm.patch"
 		"${FILESDIR}/chromium-157-metagen-libclang.patch"
 		"${FILESDIR}/chromium-160-private_verification_tokens-r1.patch"
+		# PVT makes StorageHandler abstract (the protocol still declares the
+		# removed commands); drop its construction - a cbor-fix remnant
+		"${FILESDIR}/remove-storage-handler-construction.patch"
 		"${FILESDIR}/chromium-157-system-typescript.patch"
 		# 160 made cbor Rust-only (the C++ reader/writer are thin cbor::rust
 		# bindings), so this patch's forced C++ rewrite cannot compile; the
@@ -1133,11 +1136,14 @@ src_prepare() {
 		)
 	fi
 
-	if ! use libcxx ; then
-		PATCHES+=(
-			"${FILESDIR}/fix-wayland-oncecallback-copy.patch"
-		)
-	fi
+	# fix-wayland-oncecallback-copy.patch is obsolete on 160: upstream made
+	# pending_callbacks_ move-only and dropped the cleanup-lambda structure
+	# it rewrote; the block was also misgated (!libcxx for wayland content).
+	# if ! use libcxx ; then
+	# 	PATCHES+=(
+	# 		"${FILESDIR}/fix-wayland-oncecallback-copy.patch"
+	# 	)
+	# fi
 
 	if use system-ffmpeg; then
 		PATCHES+=(
@@ -1291,7 +1297,7 @@ src_prepare() {
 	fi
 
 	if use system-abseil-cpp; then
-		eapply_wrapper "${FILESDIR}/chromium-147-system-abseil.patch"
+		eapply_wrapper "${FILESDIR}/chromium-147-system-abseil-r1.patch"
 
 		#! SFINAE mangling incompatibility between clang and gcc:
 		#! https://github.com/llvm/llvm-project/issues/85656
