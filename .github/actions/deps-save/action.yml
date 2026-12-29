@@ -52,16 +52,25 @@ runs:
         fi
         echo "packing: ${dirs[*]}"
         sudo du -shc "${dirs[@]/#/${GITHUB_WORKSPACE}\//}"
-        # ccache holds 0600 entries, pack as root
-        sudo tar -cf - -C "${GITHUB_WORKSPACE}" "${dirs[@]}" | zstd -q -T0 -1 -o /tmp/deps.zst
         mkdir -p "${GITHUB_WORKSPACE}/deps-chunks" "${GITHUB_WORKSPACE}/meta"
         # unique per save, so concurrent saves never share slot names
         gen="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$(openssl rand -hex 3)"
-        sha256sum /tmp/deps.zst | awk '{print $1}' > "${GITHUB_WORKSPACE}/meta/${p}-deps-sha256.tmp"
+        # ccache holds 0600 entries, pack as root; the stream goes
+        # tar | zstd | split straight into the chunks - no deps.zst
+        # intermediate: that file plus the split output doubled the staging
+        # footprint and the save died at 100% disk mid-write (run 52175831474
+        # build-6), the same fix state-save already carries
+        sudo tar -cf - -C "${GITHUB_WORKSPACE}" "${dirs[@]}" | zstd -q -T0 -1 | split -b 1900m -d -a 2 - "${GITHUB_WORKSPACE}/deps-chunks/${p}-deps-${gen}-"
+        prc=("${PIPESTATUS[0]}" "${PIPESTATUS[1]}" "${PIPESTATUS[2]}")
+        if [[ "${prc[0]}" != 0 || "${prc[1]}" != 0 || "${prc[2]}" != 0 ]]; then
+          echo "ERROR: compress/split pipeline failed (tar=${prc[0]} zstd=${prc[1]} split=${prc[2]}; disk full?)" >&2
+          exit 1
+        fi
+        # the meta hash covers the concatenated chunks - byte-identical to
+        # hashing the stream itself, and exactly what deps-restore verifies
+        cat "${GITHUB_WORKSPACE}/deps-chunks/${p}-deps-${gen}-"* | sha256sum | awk '{print $1}' > "${GITHUB_WORKSPACE}/meta/${p}-deps-sha256.tmp"
         { echo "$gen"; cat "${GITHUB_WORKSPACE}/meta/${p}-deps-sha256.tmp"; } > "${GITHUB_WORKSPACE}/meta/${p}-deps-sha256"
         rm -f "${GITHUB_WORKSPACE}/meta/${p}-deps-sha256.tmp"
-        split -b 1900m -d -a 2 /tmp/deps.zst "${GITHUB_WORKSPACE}/deps-chunks/${p}-deps-${gen}-"
-        rm -f /tmp/deps.zst
 
         n=$(ls -1 "${GITHUB_WORKSPACE}/deps-chunks" | grep -c "^${p}-deps-" || true)
         echo "deps chunks: $n (generation $gen)"
@@ -294,6 +303,17 @@ runs:
         done
         [[ $missing -eq 0 ]] || exit 1
         echo "all deps chunks verified"
+
+    # free the staged chunks before the meta upload and the end-of-job writes:
+    # leaving the full staging set on disk through the agent's final log writes
+    # is what exhausted the runner disk (state-save's identical step was added
+    # by 0ed15464cf7 for run 50660315310's build-4; deps-save never got it)
+    - name: Remove uploaded deps chunks
+      if: steps.pack.outputs.has-deps == 'true'
+      shell: bash
+      run: |
+        rm -rf "${GITHUB_WORKSPACE}/deps-chunks"
+        df -h "${GITHUB_WORKSPACE}" | tail -2
 
     # the meta is a pointer (line 1: generation, line 2: expected sha256 of
     # the concatenated chunks) and is uploaded only after all chunks are

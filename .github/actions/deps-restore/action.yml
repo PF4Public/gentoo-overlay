@@ -149,4 +149,8 @@ runs:
         for d in distfiles binpkgs npm-cache yarn-cache pnpm-cache cargo-cache go-cache go-mod-cache ccache; do
           [[ -d "${GITHUB_WORKSPACE}/$d" ]] && sudo chown -R 250:250 "${GITHUB_WORKSPACE}/$d"
         done
+        # the raw chunks are dead weight once extracted (they ride along for
+        # the whole job otherwise); deps-save's verify greps generation-scoped
+        # names, so removing them here is safe - mirrors state-restore
+        rm -rf "${GITHUB_WORKSPACE}/deps-chunks"
         du -shc "${GITHUB_WORKSPACE}"/distfiles "${GITHUB_WORKSPACE}"/binpkgs "${GITHUB_WORKSPACE}"/ccache 2>/dev/null || true
