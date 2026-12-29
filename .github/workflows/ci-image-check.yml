@@ -9,14 +9,15 @@ name: ci-image-check
 # missing-binhost-forced source builds), followed by a plain emerge
 # --pretend of the three target atoms. Runs weekly (Monday 06:00 UTC) and on
 # demand; the pin job then pins the winning portage date into
-# gentoo-setup/Dockerfile: among the passing candidates the one whose dep
-# phase installed the highest share of its packages from the binhost (a tie
-# keeps the newest), forward normally, one step back when the current pin
-# itself fails validation - so a broken tree/binhost combination never
-# reaches the package workflows. The stage3 base is pinned the same way, one
-# variable at a time: when a newer weekly stage3 tag appears, a check-stage3
-# job tests it against the current portage pin and the base moves only with
-# a passing verdict.
+# gentoo-setup/Dockerfile: among the passing candidates the one with the
+# highest binhost share of the heavy build-time packages (llvm, rust, gtk,
+# ... - see HEAVY_PACKAGES), tie-broken by the overall binhost share and then
+# by recency (a tie keeps the newest), forward normally, one step back when
+# the current pin itself fails validation - so a broken tree/binhost
+# combination never reaches the package workflows. The stage3 base is
+# pinned the same way, one variable at a time: when a newer weekly stage3
+# tag appears, a check-stage3 job tests it against the current portage pin
+# and the base moves only with a passing verdict.
 #
 # Notes:
 # - a candidate that fails validation does not fail the run: each check
@@ -78,6 +79,19 @@ env:
     dev-lang/rust ~amd64
     dev-lang/rust-bin ~amd64
   BUILD_TIMEOUT: "280m"
+  # Heavy build-time packages for the pin's heavy-share criterion: the
+  # dependencies whose source builds dominate the wall clock. Matched against
+  # the merged ::gentoo packages as "cat/pkg" followed by '-' + a digit
+  # (version/slot/revisions ignored), so siblings (llvm vs llvm-common, rust
+  # vs rust-bin) and the trivial llvm helpers (toolchain symlinks, *-config,
+  # gold) do not match. The pin picks the passing candidate with the highest
+  # heavy-package binhost share, then the highest overall share, then newest.
+  HEAVY_PACKAGES: >-
+    llvm-core/llvm llvm-core/clang llvm-core/lld llvm-core/llvm-common
+    llvm-core/clang-common llvm-runtimes/compiler-rt
+    llvm-runtimes/compiler-rt-sanitizers llvm-runtimes/openmp dev-lang/rust
+    dev-lang/rust-bin dev-lang/go net-libs/nodejs x11-libs/gtk+ gui-libs/gtk
+    dev-qt/qtbase media-libs/mesa
 
 jobs:
   prep:
@@ -274,6 +288,37 @@ jobs:
           echo "${bins} ${tots}" > binpkgs.txt
           awk -v b="$bins" -v t="$tots" \
             'BEGIN { if (t > 0) printf "binhost share: %.1f%% (%d/%d)\n", b * 100 / t, b, t; else print "binhost share: n/a (0/0)" }'
+          # heavy-package binhost share: of the ::gentoo packages actually
+          # merged (">>> Emerging binary" = binpkg, plain ">>> Emerging" =
+          # source build), how many came as binaries, restricted to the
+          # HEAVY_PACKAGES list. The cpv is matched as "cat/pkg" followed by
+          # '-' + a digit, so slots/revisions are ignored and siblings
+          # (llvm vs llvm-common, rust vs rust-bin) and the trivial llvm
+          # helpers do not match. heavy.txt carries "heavy-binaries
+          # heavy-total" for the pin job (heavy share primary, overall the
+          # tiebreak). The step runs under -e, so the flag test is an explicit
+          # if and the sed lives in a process substitution (a no-match sed
+          # exits 0 and never reaches the shell's errexit).
+          hbins=0
+          htots=0
+          for f in deps-*.log; do
+            while read -r flag cpv repo; do
+              [[ "$repo" == "gentoo" ]] || continue
+              stem="${cpv%%:*}"
+              for e in $HEAVY_PACKAGES; do
+                if [[ "$stem" == "$e-"* && "${stem#"$e"-}" == [0-9]* ]]; then
+                  htots=$((htots + 1))
+                  if [[ "$flag" == "B" ]]; then hbins=$((hbins + 1)); fi
+                  break
+                fi
+              done
+            done < <(sed -nE \
+              -e 's/^>>> Emerging binary \([0-9]+ of [0-9]+\) ([^[:space:]]+)::([a-z0-9]+).*/B \1 \2/p' \
+              -e 's/^>>> Emerging \([0-9]+ of [0-9]+\) ([^[:space:]]+)::([a-z0-9]+).*/S \1 \2/p' "$f")
+          done
+          echo "${hbins} ${htots}" > heavy.txt
+          awk -v hb="$hbins" -v ht="$htots" \
+            'BEGIN { if (ht > 0) printf "heavy binhost share: %.1f%% (%d/%d)\n", hb * 100 / ht, hb, ht; else print "heavy binhost share: n/a (0/0)" }'
       - name: Resolve targets (pretend)
         shell: bash
         run: |
@@ -318,6 +363,8 @@ jobs:
           # job ignores it there); "0 0" when the dep phase never ran
           [ -f binpkgs.txt ] || echo "0 0" > binpkgs.txt
           cat binpkgs.txt
+          [ -f heavy.txt ] || echo "0 0" > heavy.txt
+          cat heavy.txt
 
       - name: Upload verdict
         if: always()
@@ -327,6 +374,7 @@ jobs:
           path: |
             result.txt
             binpkgs.txt
+            heavy.txt
 
       # seed the build jobs' cold first run: save the dependency set this
       # check installed (landed in PKGDIR directly via location=PKGDIR) under
@@ -494,6 +542,26 @@ jobs:
           STAGE3_NEW: ${{ needs.prep.outputs.stage3-new }}
         run: |
           set -euxo pipefail
+          # X beats Y iff X's heavy-package binhost share is strictly higher,
+          # or the heavy shares tie and X's overall share is strictly higher.
+          # Shares are compared by cross-multiplication (integers only); a
+          # 0-heavy dep phase is degenerate and falls through to the overall
+          # share, mirroring the 0/0-overall handling below.
+          x_better() {  # hb ht b t  vs  hby hty by ty
+            local hb=$1 ht=$2 b=$3 t=$4 hby=$5 hty=$6 by=$7 ty=$8
+            if (( ht > 0 )) && (( hty > 0 )); then
+              local hx=$(( hb * hty )) hy=$(( hby * ht ))
+              if (( hx != hy )); then
+                if (( hx > hy )); then return 0; else return 1; fi
+              fi
+            fi
+            if (( t > 0 )) && (( ty > 0 )); then
+              if (( b * ty > by * t )); then return 0; else return 1; fi
+            elif (( t > 0 )) && (( ty == 0 )); then
+              return 0
+            fi
+            return 1
+          }
           f=.github/actions/gentoo-setup/Dockerfile
           cur=$(sed -nE 's/^ARG PORTAGE_TAG=([0-9]{8}).*$/\1/p' "$f" | head -1)
           read -r -a cands <<< "$CANDIDATES"
@@ -505,6 +573,8 @@ jobs:
           # check was cancelled or lost
           passed=()
           winner=""
+          best_hb=0
+          best_ht=0
           best_b=0
           best_t=0
           for d in "${cands[@]}"; do
@@ -524,17 +594,28 @@ jobs:
               b=${b:-0}
               t=${t:-0}
             fi
+            hfile="ci-check-${d}/heavy.txt"
+            [[ -f "$hfile" ]] || hfile="heavy.txt"
+            hb=0
+            ht=0
+            if [[ -f "$hfile" ]]; then
+              read -r hb ht < "$hfile" || true
+              hb=${hb:-0}
+              ht=${ht:-0}
+            fi
             pct=$(awk -v b="$b" -v t="$t" 'BEGIN { if (t > 0) printf "%.1f%%", b * 100 / t; else print "n/a" }')
-            echo "candidate ${d}: ${v} (binhost: ${pct}, ${b}/${t})"
+            hpct=$(awk -v hb="$hb" -v ht="$ht" 'BEGIN { if (ht > 0) printf "%.1f%%", hb * 100 / ht; else print "n/a" }')
+            echo "candidate ${d}: ${v} (heavy: ${hpct}, ${hb}/${ht}; binhost: ${pct}, ${b}/${t})"
             if [[ "$v" == "pass" ]]; then
               passed+=("$d")
               # the first passer (the newest) sets the baseline; a later one
-              # takes it only with a strictly higher binhost share (b/t vs
-              # best_b/best_t, cross-multiplied to stay in integers; a 0/0
-              # dep phase scores below any real share)
-              if [[ -z "$winner" ]] \
-                 || { [[ $t -gt 0 ]] && { [[ $best_t -eq 0 ]] || (( b * best_t > best_b * t )); }; }; then
+              # takes it only if x_better: heavy-package binhost share
+              # strictly higher, or that tied and the overall share strictly
+              # higher (a tie keeps the newer date)
+              if [[ -z "$winner" ]] || x_better "$hb" "$ht" "$b" "$t" "$best_hb" "$best_ht" "$best_b" "$best_t"; then
                 winner="$d"
+                best_hb=$hb
+                best_ht=$ht
                 best_b=$b
                 best_t=$t
               fi
@@ -548,7 +629,8 @@ jobs:
           # winner above it is a forward move
           [[ -n "$winner" ]] || { echo "::error::no candidate passed, keeping the current pin"; exit 1; }
           best_pct=$(awk -v b="$best_b" -v t="$best_t" 'BEGIN { if (t > 0) printf "%.1f%%", b * 100 / t; else print "n/a" }')
-          echo "winner: ${winner} (binhost: ${best_pct}, ${best_b}/${best_t})"
+          best_hpct=$(awk -v hb="$best_hb" -v ht="$best_ht" 'BEGIN { if (ht > 0) printf "%.1f%%", hb * 100 / ht; else print "n/a" }')
+          echo "winner: ${winner} (heavy: ${best_hpct}, ${best_hb}/${best_ht}; binhost: ${best_pct}, ${best_b}/${best_t})"
 
           # the stage3 axis: a passing check-stage3 verdict moves the base;
           # a lost or failing verdict keeps the current base
@@ -581,6 +663,7 @@ jobs:
           echo "dir=${dir}" >> "$GITHUB_OUTPUT"
           echo "stage3=${stage3_w}" >> "$GITHUB_OUTPUT"
           echo "binpct=${best_pct}" >> "$GITHUB_OUTPUT"
+          echo "heavypct=${best_hpct}" >> "$GITHUB_OUTPUT"
       - name: Pin the winner into the Dockerfile
         if: steps.winner.outputs.winner != ''
         env:
@@ -589,6 +672,7 @@ jobs:
           DIR: ${{ steps.winner.outputs.dir }}
           STAGE3: ${{ steps.winner.outputs.stage3 }}
           BINPCT: ${{ steps.winner.outputs.binpct }}
+          HEAVYPCT: ${{ steps.winner.outputs.heavypct }}
         run: |
           set -euo pipefail
           f=.github/actions/gentoo-setup/Dockerfile
@@ -602,12 +686,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$f"
           title="ci: bump image pin"
-          reason="highest binhost share among passing candidates (${BINPCT})"
+          reason="highest heavy-package (${HEAVYPCT}) and overall (${BINPCT}) binhost share among passing candidates"
           if [[ "$DIR" == "stepback" ]]; then
             title="ci: step back image pin"
             reason="the previous pin failed validation in this run"
           elif [[ "$DIR" == "stage3" ]]; then
-            reason="the portage pin keeps the best binhost share, the stage3 base is newer and validated"
+            reason="the portage pin keeps the best heavy/overall binhost share, the stage3 base is newer and validated"
           fi
           [[ -n "$STAGE3" ]] && reason="${reason} + stage3 base amd64-openrc-${STAGE3}"
           msg="ci-image-check run https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID} pinned gentoo/portage:${WINNER} (${reason})."
