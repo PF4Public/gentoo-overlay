@@ -77,11 +77,15 @@ BDEPEND="
 src_unpack() {
 	git-r3_src_unpack
 
-	# The eclass pins cargo offline against a local directory source, but
-	# this package resolves the in-tree Cargo.lock (including the
-	# git-sourced Rune crates) against crates.io and GitHub at build time
-	# (RESTRICT network-sandbox), so replace the generated config with a
-	# minimal online one (the way dev-util/kuna does).
+	# cargo_env requires the eclass's cargo config, which this git ebuild
+	# does not get from cargo_src_unpack. Run it, then replace the
+	# generated config with a minimal online one: the eclass pins cargo
+	# offline against a local directory source, but this package resolves
+	# the in-tree Cargo.lock (including the git-sourced Rune crates)
+	# against crates.io and GitHub at build time (RESTRICT
+	# network-sandbox), the way dev-util/kuna does.
+	cargo_gen_config
+
 	mkdir -p "${ECARGO_HOME}" || die
 	cat > "${ECARGO_HOME}/config.toml" <<- _EOF_ || die
 	[build]
