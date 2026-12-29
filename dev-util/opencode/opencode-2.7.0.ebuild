@@ -9,14 +9,29 @@ inherit cargo desktop multiprocessing xdg-utils
 
 DESCRIPTION="The open source AI coding agent"
 HOMEPAGE="https://github.com/anomalyco/opencode"
-SRC_URI="https://github.com/anomalyco/opencode/archive/v${PV}.tar.gz -> ${P}.tar.gz"
-
 LICENSE="MIT"
 SLOT="0"
-# amd64/arm64 only: the desktop's terminal crate pins Zig and libghostty-vt
-# archives for those two hosts, and the bun runtime the CLI embeds ships
-# x64/arm64 builds (the 1.x line keeps the wider set)
-KEYWORDS="~amd64 ~arm64"
+
+REPO="https://github.com/anomalyco/opencode"
+
+# Universal ebuild, the 1.x pattern: the same file serves the release (the
+# v${PV} tarball) and the live 9999 (the git tree). The 9999 is
+# dual-purpose, but the bump automation must never template the 1.x line
+# from it (the two lines have different build systems — electron vs the
+# Rune desktop), so opencode's templates are the per-major release
+# ebuilds (Workers.pm).
+if [[ ${PV} = *9999* ]]; then
+	inherit git-r3
+	EGIT_REPO_URI="${REPO}.git"
+	DOWNLOAD=""
+else
+	KEYWORDS="~amd64 ~arm64"
+	DOWNLOAD="${REPO}/archive/"
+	DOWNLOAD+="v${PV}.tar.gz -> ${P}.tar.gz"
+fi
+
+SRC_URI="${DOWNLOAD}"
+
 IUSE="X wayland"
 
 # v2 rewrote the desktop app natively in Rust on the Rune framework
@@ -28,6 +43,9 @@ IUSE="X wayland"
 # pinned Zig and libghostty-vt archives from build.rs. The bun-compiled CLI
 # carries an appended EOF payload that stripping corrupts (upstream's own
 # packaging strips only the desktop binary), so strip is off package-wide.
+# amd64/arm64 only: the desktop's terminal crate pins Zig and libghostty-vt
+# archives for those two hosts, and the bun runtime the CLI embeds ships
+# x64/arm64 builds (the 1.x line keeps the wider set).
 RESTRICT="mirror network-sandbox strip"
 
 COMMON_DEPEND="
@@ -73,13 +91,22 @@ BDEPEND="
 "
 
 src_unpack() {
-	cargo_src_unpack
+	if [ -f "${DISTDIR}/${P}.tar.gz" ]; then
+		cargo_src_unpack
+	else
+		git-r3_src_unpack
+	fi
 
-	# The eclass pins cargo offline against a local directory source, but
-	# this package resolves the in-tree Cargo.lock (including the
-	# git-sourced Rune crates) against crates.io and GitHub at build time
-	# (RESTRICT network-sandbox), so replace the generated config with a
-	# minimal online one (the way dev-util/kuna does).
+	# cargo_env requires the eclass's cargo config, which the live path
+	# does not get from cargo_src_unpack (and the release path's offline
+	# config is replaced anyway). The eclass pins cargo offline against a
+	# local directory source, but this package resolves the in-tree
+	# Cargo.lock (including the git-sourced Rune crates) against crates.io
+	# and GitHub at build time (RESTRICT network-sandbox), so replace the
+	# generated config with a minimal online one (the way dev-util/kuna
+	# does).
+	cargo_gen_config
+
 	mkdir -p "${ECARGO_HOME}" || die
 	cat > "${ECARGO_HOME}/config.toml" <<- _EOF_ || die
 	[build]
@@ -120,8 +147,10 @@ src_compile() {
 
 	pushd "${S}/packages/cli" > /dev/null || die
 	local -x OPENCODE_DISABLE_MODELS_FETCH=1
-	local -x OPENCODE_VERSION="${PV}"
-	local -x OPENCODE_CHANNEL='prod'
+	if [[ ${PV} != *9999* ]]; then
+		local -x OPENCODE_VERSION="${PV}"
+		local -x OPENCODE_CHANNEL='prod'
+	fi
 	bun --bun ./script/build.ts --single --baseline --skip-install --skip-ripgrep --skip-web-ui || die
 	popd > /dev/null || die
 

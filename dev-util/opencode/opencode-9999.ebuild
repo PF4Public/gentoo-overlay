@@ -5,31 +5,47 @@ EAPI=8
 
 RUST_MIN_VER="1.99"
 
-inherit cargo desktop git-r3 multiprocessing xdg-utils
+inherit cargo desktop multiprocessing xdg-utils
 
 DESCRIPTION="The open source AI coding agent"
 HOMEPAGE="https://github.com/anomalyco/opencode"
-EGIT_REPO_URI="https://github.com/anomalyco/opencode.git"
-
 LICENSE="MIT"
 SLOT="0"
+
+REPO="https://github.com/anomalyco/opencode"
+
+# Universal ebuild, the 1.x pattern: the same file serves the release (the
+# v${PV} tarball) and the live 9999 (the git tree). The 9999 is
+# dual-purpose, but the bump automation must never template the 1.x line
+# from it (the two lines have different build systems — electron vs the
+# Rune desktop), so opencode's templates are the per-major release
+# ebuilds (Workers.pm).
+if [[ ${PV} = *9999* ]]; then
+	inherit git-r3
+	EGIT_REPO_URI="${REPO}.git"
+	DOWNLOAD=""
+else
+	KEYWORDS="~amd64 ~arm64"
+	DOWNLOAD="${REPO}/archive/"
+	DOWNLOAD+="v${PV}.tar.gz -> ${P}.tar.gz"
+fi
+
+SRC_URI="${DOWNLOAD}"
+
 IUSE="X wayland"
 
-# Live tracking of upstream main — the v2 line (the Rune desktop rewrite +
-# the bun CLI); the 1.x line is release-only (upstream no longer develops
-# it), so this ebuild is deliberately NOT dual-purpose and the bump
-# automation falls back to the newest release ebuild as its template.
-#
-# The build mirrors opencode-2.7.0.ebuild: the CLI (packages/cli) is built
-# with bun, the desktop (packages/desktop) is the native Rust/Rune app —
-# no Electron. Both resolve their dependencies from the network at build
-# time (the tree's Cargo.lock / bun.lock pin them; as in dev-util/kuna,
-# the cargo eclass's offline directory source is replaced with a minimal
-# online config in src_unpack), and the desktop's terminal crate downloads
-# its pinned Zig and libghostty-vt archives from build.rs. The bun-compiled
-# CLI carries an appended EOF payload that stripping corrupts (upstream's
-# own packaging strips only the desktop binary), so strip is off
-# package-wide.
+# v2 rewrote the desktop app natively in Rust on the Rune framework
+# (packages/desktop — no Electron); the CLI (packages/cli) is still built
+# with bun. Both resolve their dependencies from the network at build time
+# (the tarball's Cargo.lock / bun.lock pin them; as in dev-util/kuna, the
+# cargo eclass's offline directory source is replaced with a minimal online
+# config in src_unpack), and the desktop's terminal crate downloads its
+# pinned Zig and libghostty-vt archives from build.rs. The bun-compiled CLI
+# carries an appended EOF payload that stripping corrupts (upstream's own
+# packaging strips only the desktop binary), so strip is off package-wide.
+# amd64/arm64 only: the desktop's terminal crate pins Zig and libghostty-vt
+# archives for those two hosts, and the bun runtime the CLI embeds ships
+# x64/arm64 builds (the 1.x line keeps the wider set).
 RESTRICT="mirror network-sandbox strip"
 
 COMMON_DEPEND="
@@ -75,15 +91,20 @@ BDEPEND="
 "
 
 src_unpack() {
-	git-r3_src_unpack
+	if [ -f "${DISTDIR}/${P}.tar.gz" ]; then
+		cargo_src_unpack
+	else
+		git-r3_src_unpack
+	fi
 
-	# cargo_env requires the eclass's cargo config, which this git ebuild
-	# does not get from cargo_src_unpack. Run it, then replace the
-	# generated config with a minimal online one: the eclass pins cargo
-	# offline against a local directory source, but this package resolves
-	# the in-tree Cargo.lock (including the git-sourced Rune crates)
-	# against crates.io and GitHub at build time (RESTRICT
-	# network-sandbox), the way dev-util/kuna does.
+	# cargo_env requires the eclass's cargo config, which the live path
+	# does not get from cargo_src_unpack (and the release path's offline
+	# config is replaced anyway). The eclass pins cargo offline against a
+	# local directory source, but this package resolves the in-tree
+	# Cargo.lock (including the git-sourced Rune crates) against crates.io
+	# and GitHub at build time (RESTRICT network-sandbox), so replace the
+	# generated config with a minimal online one (the way dev-util/kuna
+	# does).
 	cargo_gen_config
 
 	mkdir -p "${ECARGO_HOME}" || die
@@ -124,10 +145,12 @@ src_compile() {
 	bun run --cwd packages/core fix-node-pty || die
 	popd > /dev/null || die
 
-	# Dev builds report the workspace version; OPENCODE_VERSION/CHANNEL are
-	# only baked into the release ebuilds.
 	pushd "${S}/packages/cli" > /dev/null || die
 	local -x OPENCODE_DISABLE_MODELS_FETCH=1
+	if [[ ${PV} != *9999* ]]; then
+		local -x OPENCODE_VERSION="${PV}"
+		local -x OPENCODE_CHANNEL='prod'
+	fi
 	bun --bun ./script/build.ts --single --baseline --skip-install --skip-ripgrep --skip-web-ui || die
 	popd > /dev/null || die
 
