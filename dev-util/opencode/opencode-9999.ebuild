@@ -3,483 +3,211 @@
 
 EAPI=8
 
-PYTHON_COMPAT=( python3_{11..15} )
-ELECTRON_COMPAT=( {43,44,45} )
-ELECTRON_SLOT_DEFAULT="43"
+RUST_MIN_VER="1.99"
 
-inherit desktop electron-r1 flag-o-matic multilib ninja-utils pax-utils portability python-any-r1 toolchain-funcs xdg-utils
+inherit cargo desktop git-r3 multiprocessing xdg-utils
 
 DESCRIPTION="The open source AI coding agent"
 HOMEPAGE="https://github.com/anomalyco/opencode"
+EGIT_REPO_URI="https://github.com/anomalyco/opencode.git"
+
 LICENSE="MIT"
 SLOT="0"
+IUSE="X wayland"
 
-REPO="https://github.com/anomalyco/opencode"
-#CODE_COMMIT_ID="ae245c9b1f06e79cec4829f8cd1555206b0ec8f2"
-
-if [[ ${PV} = *9999* ]]; then
-	inherit git-r3
-	EGIT_REPO_URI="${REPO}.git"
-	DOWNLOAD=""
-	# IUSE+=" +build-online"
-else
-	# IUSE+=" +build-online"
-	KEYWORDS="~amd64 ~arm64 ~ppc64 ~x86"
-	DOWNLOAD="${REPO}/archive/"
-	if [ -z "$CODE_COMMIT_ID" ]; then
-		DOWNLOAD+="v${PV}.tar.gz -> ${P}.tar.gz"
-	else
-		DOWNLOAD+="${CODE_COMMIT_ID}.tar.gz -> ${PN}-${CODE_COMMIT_ID}.tar.gz"
-		S="${WORKDIR}/${PN}-${CODE_COMMIT_ID}"
-	fi
-fi
-
-SRC_URI="${DOWNLOAD}"
-
+# Live tracking of upstream main — the v2 line (the Rune desktop rewrite +
+# the bun CLI); the 1.x line is release-only (upstream no longer develops
+# it), so this ebuild is deliberately NOT dual-purpose and the bump
+# automation falls back to the newest release ebuild as its template.
+#
+# The build mirrors opencode-2.7.0.ebuild: the CLI (packages/cli) is built
+# with bun, the desktop (packages/desktop) is the native Rust/Rune app —
+# no Electron. Both resolve their dependencies from the network at build
+# time (the tree's Cargo.lock / bun.lock pin them; as in dev-util/kuna,
+# the cargo eclass's offline directory source is replaced with a minimal
+# online config in src_unpack), and the desktop's terminal crate downloads
+# its pinned Zig and libghostty-vt archives from build.rs. The bun-compiled
+# CLI carries an appended EOF payload that stripping corrupts (upstream's
+# own packaging strips only the desktop binary), so strip is off
+# package-wide.
 RESTRICT="mirror network-sandbox strip"
-# RESTRICT="mirror build-online? ( network-sandbox )"
-
 
 COMMON_DEPEND="
 	sys-apps/ripgrep
+	dev-db/sqlite
+	app-arch/zstd
+	dev-libs/openssl
 "
 
+# The Rune desktop's runtime stack (GPU, window system, terminal, audio,
+# fonts, D-Bus) — mirrors the runtime library set of upstream's nix
+# derivation and its .deb Depends. The display servers are runtime
+# options (the protocol backends are compiled in unconditionally): X?
+# covers the X11 client libraries, wayland? the Wayland client library;
+# libxkbcommon serves both.
 RDEPEND="
 	${COMMON_DEPEND}
-	$(electron_gen_dep)
+	media-libs/fontconfig
+	media-libs/vulkan-loader
+	media-sound/alsa-lib
+	sys-apps/dbus
+	virtual/opengl
+	x11-libs/libxkbcommon
+	X? (
+		x11-libs/libX11
+		x11-libs/libXcursor
+		x11-libs/libXext
+		x11-libs/libXi
+		x11-libs/libXrandr
+		x11-libs/libxcb
+	)
+	wayland? (
+		dev-libs/wayland
+	)
 "
 
-DEPEND="${COMMON_DEPEND}
-"
+DEPEND="${COMMON_DEPEND}"
 
 BDEPEND="
-	${PYTHON_DEPS}
-	$(electron_gen_dep)
-	$(python_gen_any_dep '
-		dev-python/setuptools[${PYTHON_USEDEP}]
-	')
+	virtual/pkg-config
+	amd64? ( dev-lang/nasm )
 	>=net-libs/nodejs-7.6.0[npm]
 "
 
-python_check_deps() {
-		python_has_version "dev-python/setuptools[${PYTHON_USEDEP}]"
-}
-
-src_prepare() {
-	electron-r1_env_setup
-	default
-
-	# Electron 44 removed the legacy clipboard surface (readImage, the
-	# object-argument write(data)), which breaks image paste on the 44/45
-	# slots and the bundled electron-context-menu's copy-link/image/video-
-	# address items. The patch makes the read-clipboard-image handler speak
-	# whichever surface the runtime exposes and shims the legacy
-	# write({ bookmark, text }) calls into ClipboardItem writes (ipc.ts).
-	#
-	# Check if the patch still applies: upstream main has since moved to
-	# the new ClipboardItem API (files/index.ts) and electron-context-menu
-	# 5.0.0, so it no longer applies as of 2026-10-25. Re-check on every
-	# update: if it applies again, legacy usage is back and the patch must
-	# be kept; if it does not, verify the new API is still used before
-	# dropping it.
-	if patch -p1 --dry-run -i "${FILESDIR}/electron-clipboard-compat.patch" >/dev/null 2>&1; then
-		patch -p1 -i "${FILESDIR}/electron-clipboard-compat.patch" || die
-	else
-		ewarn "electron-clipboard-compat.patch no longer applies; check that upstream still avoids the legacy clipboard surface"
-	fi
-}
-
-# pkg_pretend() {
-# 	einfo
-# 	einfo "Should the build fail with JS/heap OOM errors"
-# 	einfo "try increasing vm.max_map_count"
-# 	einfo
-
-# 	if ! use build-online; then
-# 		ewarn
-# 		ewarn "Offline build is not implemented yet"
-# 		ewarn "Subscribe to #377 to stay informed"
-# 		ewarn
-# 		[[ -z "${NODIE}" ]] && die "The build will fail!"
-# 	fi
-# }
-
 src_unpack() {
-	electron-r1_env_setup
-	if [ -z "$CODE_COMMIT_ID" ]; then
-		if [ -f "${DISTDIR}/${P}.tar.gz" ]; then
-			unpack "${P}".tar.gz || die
-		else
-			# if use electron-29 || use electron-30; then
-			# 	EGIT_BRANCH="electron-29.x.y"
-			# fi
-			git-r3_src_unpack
-		fi
-	else
-		unpack "${PN}-${CODE_COMMIT_ID}.tar.gz" || die
-	fi
+	git-r3_src_unpack
+
+	# The eclass pins cargo offline against a local directory source, but
+	# this package resolves the in-tree Cargo.lock (including the
+	# git-sourced Rune crates) against crates.io and GitHub at build time
+	# (RESTRICT network-sandbox), so replace the generated config with a
+	# minimal online one (the way dev-util/kuna does).
+	mkdir -p "${ECARGO_HOME}" || die
+	cat > "${ECARGO_HOME}/config.toml" <<- _EOF_ || die
+	[build]
+	jobs = $(makeopts_jobs)
+	incremental = false
+	_EOF_
 }
 
-# src_prepare() {
-# 	default
-
-# 	# einfo "Restoring electron 12 support"
-# 	# patch -Rup1 -i "${DISTDIR}/${PN}-f95b7e935f0edf1b41a2195fbe380078b29ab8f8.patch" || die
-
-# 	einfo "Add PPC target to package build scripts"
-# 	patch -p1 -i "${FILESDIR}/add-ppc-target.patch" || die
-
-# 	einfo "Removing telemetry-extractor"
-# 	# sed -i '/ripgrep"/d' package.json || die
-# 	sed -i '/telemetry-extractor"/d' package.json || die
-# 	sed -i '/git-blame-ignore/d' build/npm/postinstall.ts || die
-
-# 	# einfo "Allowing any nodejs version"
-# 	# sed -i 's/if (majorNodeVersion < 16.*/if (false){/' build/npm/preinstall.ts || die
-
-# 	# ewarn "Removing extensions/npm, see #203"
-# 	# ewarn "Please poke Microsoft here: https://github.com/microsoft/vscode/issues/181598"
-# 	# rm -r extensions/npm
-# 	# sed -i '/extensions\/npm/d' build/npm/dirs.ts || die
-
-# 	#TODO: applicationinsights
-# 	# sed -i '/applicationinsights/d' package.json || die
-# 	# sed -i '/buildWebNodePaths/d' build/gulpfile.compile.ts || die
-
-# 	# sed -i '/"electron"/d' package.json || die
-# 	# sed -i '/vscode-ripgrep/d' remote/package.json || die
-# 	# sed -i '/"playwright"/d' package.json || die
-# 	# sed -i '/test-web"/d' package.json || die
-
-# 	# sed -i '/"typescript-web-server"/d' extensions/typescript-language-features/package.json || die
-
-# 	einfo "Editing preinstall.ts"
-# 	sed -i 's/const npmVersionMatch =.*/const npmVersionMatch = false;/' build/npm/preinstall.ts || die
-# 	sed -i '/installHeaders();/d' build/npm/preinstall.ts || die
-
-# 	einfo "Editing postinstall.ts"
-# 	#sed -i "s/ || arg === '--frozen-lockfile'/ || arg === '--frozen-lockfile' || arg === '--offline' || arg === '--no-progress'/" build/npm/postinstall.ts || die
-# 	sed -i '/git config pull/d' build/npm/postinstall.ts || die
-
-# 	einfo "Editing dirs.ts"
-# 	if ! ( use reh || use reh-web ); then
-# 		sed -i '/remote/d' build/npm/dirs.ts || die
-# 	fi
-# 	# sed -i '/test\/automation/d' build/npm/dirs.ts || die
-# 	# sed -i '/test\/integration\/browser/d' build/npm/dirs.ts || die
-# 	# sed -i '/test\/smoke/d' build/npm/dirs.ts || die
-# 	# sed -i '/test\/monaco/d' build/npm/dirs.ts || die
-# 	# sed -i '/vscode-selfhost-test-provider/d' build/npm/dirs.ts || die
-
-# 	# einfo "Editing build/gulpfile.extensions.js"
-# 	# sed -i '/bundle-marketplace-extensions-build/d' build/gulpfile.extensions.ts || die
-
-# 	einfo "Editing build/gulpfile.vscode.ts"
-# 	#sed -i 's/ffmpegChromium: true/ffmpegChromium: false/' build/gulpfile.vscode.ts || die
-# 	sed -i '/ffmpegChromium/d' build/gulpfile.vscode.ts || die
-# 	# sed -i 's$// Build$process.noAsar = true;$' build/gulpfile.vscode.ts || die
-# 	sed -i '/.pipe(electron(electronConfig))/d' build/gulpfile.vscode.ts || die
-# 	sed -i '/prepareBuiltInCopilotRipgrepShim(platform,/d' build/gulpfile.vscode.ts || die
-
-# 	einfo "Editing build/gulpfile.vscode.linux.ts"
-# 	sed -i 's/gulp.task(buildDebTask);$/gulp.task(prepareDebTask);gulp.task(buildDebTask);/' build/gulpfile.vscode.linux.ts || die
-# 	sed -i 's/const sysroot =.*$/const sysroot = false;/' build/gulpfile.vscode.linux.ts || die
-# 	sed -i 's/const dependencies =.*$/const dependencies = [];/' build/gulpfile.vscode.linux.ts || die
-
-# 	einfo "Editing product.json"
-# 	mv product.json product.json.bak || die
-# 	sed -i '1d' product.json.bak || die
-
-# 	cat "${FILESDIR}/heading.json" > product.json
-
-# 	if use openvsx; then
-# 		cat "${FILESDIR}/openvsx.json" >> product.json
-# 	else
-# 		cat "${FILESDIR}/marketplace.json" >> product.json
-# 	fi
-
-# 	if use badge-providers; then
-# 		cat "${FILESDIR}/badge_prov.json" >> product.json
-# 	fi
-
-# 	if use api-proposals; then
-# 		cat "${FILESDIR}/api-proposals.json" >> product.json
-# 	fi
-
-# 	cat product.json.bak >> product.json
-
-# 	einfo "Disabling telemetry by default"
-# 	perl -0777 -pi -e "s/'default': true,\n\s*'restricted': true,/'default': false,'restricted': true,/m or die" src/vs/platform/telemetry/common/telemetryService.ts || die
-# 	perl -0777 -pi -e "s/'default': TelemetryConfiguration.ON,/'default': TelemetryConfiguration.OFF,/m or die" src/vs/platform/telemetry/common/telemetryService.ts || die
-# 	perl -0777 -pi -e "s/'default': true,\n\s*'tags': \['usesOnlineServices', 'telemetry'\]/'default': false,'tags': ['usesOnlineServices', 'telemetry']/m or die" src/vs/workbench/electron-browser/desktop.contribution.ts || die
-
-# 	einfo "Disabling automatic updates by default"
-# 	perl -0777 -pi -e "s/enum: \['none', 'manual', 'start', 'default'\],\n\s*default: 'default',/enum: ['none', 'manual', 'start', 'default'], default: 'none',/m or die" src/vs/platform/update/common/update.config.contribution.ts || die
-
-# 	if use substitute-urls; then
-# 	ebegin "Substituting urls"
-# 		#Taken from VSCodium
-# 		TELEMETRY_URLS="[^/]+\.data\.microsoft\.com"
-# 		REPLACEMENT="s/$TELEMETRY_URLS/0\.0\.0\.0/g"
-# 		grep -rl --exclude-dir=.git -E $TELEMETRY_URLS . | xargs sed -i -E $REPLACEMENT
-# 	eend $? || die
-# 	fi
-
-# 	# einfo "Disabling signature verification for extensions"
-# 	# einfo "as it depends on a package from a hidden repository"
-# 	# patch -p1 -i "${FILESDIR}/disable-signature-verification.patch" || die
-# }
-
-# src_configure() {
-
-# 	# local myarch="$(tc-arch)"
-
-# 	# if [[ $myarch = amd64 ]]; then
-# 	# 	VSCODE_ARCH="x64"
-# 	# elif [[ $myarch = x86 ]]; then
-# 	# 	VSCODE_ARCH="ia32"
-# 	# elif [[ $myarch = arm64 ]]; then
-# 	# 	VSCODE_ARCH="arm64"
-# 	# elif [[ $myarch = arm ]]; then
-# 	# 	VSCODE_ARCH="armhf"
-# 	# elif [[ $myarch = ppc64 ]]; then
-# 	# 	VSCODE_ARCH="ppc64"
-# 	# else
-# 	# 	die "Failed to determine target arch, got '$myarch'."
-# 	# fi
-
-# 	# #TODO: should work starting with electron-22
-# 	# if use electron-20 || use electron-21 || use electron-23 || use electron-24; then
-# 	# 	CPPFLAGS="${CPPFLAGS} -std=c++17";
-# 	# 	use build-online || eerror "build-online should be enabled for nan substitution to work" || die;
-# 	# 	sed -i 's$"resolutions": {$"resolutions": {"nan": "^2.17.0",$' package.json || die;
-# 	# fi
-
-# 	# # #TODO: temp fix
-# 	# # if use electron-32 || use electron-33 || use electron-35 || use electron-36 || use electron-38; then
-# 	# 	CPPFLAGS="${CPPFLAGS} -std=c++20";
-# 	# 	use build-online || eerror "build-online should be enabled for node-addon-api substitution to work" || die;
-# 	# 	sed -i 's$"resolutions": {$"resolutions": {"node-addon-api": "^7.1.0",$' package.json || die;
-# 	# # fi
-
-# 	# if use build-online; then
-# 	# 	sed -i 's$"dependencies":$"resolutions": {"nan": "^2.18.0"},"dependencies":$' package.json || die;
-# 	# else
-# 	# 	ewarn "If have enabled electron-28/29 and the build fails, try enabling build-online"
-# 	# fi
-
-# 	einfo "Installing node_modules"
-# 	# yarn config set yarn-offline-mirror ${T}/yarn_cache || die
-# 	OLD_PATH=$PATH
-# 	PATH="/usr/$(get_libdir)/electron-${ELECTRON_SLOT}/node_modules/npm/bin/node-gyp-bin:$PATH"
-# 	PATH="/usr/$(get_libdir)/electron-${ELECTRON_SLOT}/node_modules/npm/bin:$PATH"
-# 	PATH="/usr/$(get_libdir)/electron-${ELECTRON_SLOT}:$PATH"
-# 	export PATH
-# 	export CFLAGS="${CFLAGS} -I/usr/include/electron-${ELECTRON_SLOT}/node"
-# 	export CPPFLAGS="${CPPFLAGS} -I/usr/include/electron-${ELECTRON_SLOT}/node"
-# 	#! vvvvvv mongodb-js/kerberos fixed in main (> 2.1.0)
-# 	export CXXFLAGS="${CXXFLAGS} -DNODE_API_EXPERIMENTAL_NOGC_ENV_OPT_OUT"
-# 	#! ^^^^^^ mongodb-js/kerberos fixed in main (> 2.1.0)
-# 	export ELECTRON_SKIP_BINARY_DOWNLOAD=1
-# 	export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-# 	npm config set update-notifier false || die
-# 	# echo "$PATH"
-# 	# yarn config set disable-self-update-check true || die
-# 	# yarn config set nodedir /usr/include/electron-${ELECTRON_SLOT}/node || die
-# 	# if ! use build-online; then
-# 	# 	ONLINE_OFFLINE="--offline"
-# 	# 	yarn config set yarn-offline-mirror "${DISTDIR}" || die
-# 	# fi
-# 	npm install --frozen-lockfile ${ONLINE_OFFLINE} \
-# 		--arch=${VSCODE_ARCH} --no-progress || die
-# 	# --ignore-optional
-# 	# --ignore-engines
-# 	# --production=true
-# 	# --no-progress
-# 	# --skip-integrity-check
-# 	# --verbose
-
-# 	# # Workaround md4 see https://github.com/webpack/webpack/issues/14560
-# 	# find node_modules/webpack/lib -type f -exec sed -i 's|md4|sha512|g' {} \; || die
-# 	# # For webpack >= 5.61.0
-# 	# sed -i 's/case "sha512"/case "md4"/' node_modules/webpack/lib/util/createHash.js || die
-
-# 	export PATH=${OLD_PATH}
-
-# 	# einfo "Restoring vscode-ripgrep"
-# 	# pushd "node_modules/@vscode" > /dev/null || die
-# 	# 	tar -xf "${DISTDIR}/@vscode-ripgrep-${VS_RIPGREP_V}.tgz"
-# 	# 	mv package ripgrep
-# 	# 	sed -i 's$module.exports.rgPath.*$module.exports.rgPath = "/usr/bin/rg";\n$' ripgrep/lib/index.js || die
-# 	# 	sed -i '/"postinstall"/d' ripgrep/package.json || die
-# 	# popd > /dev/null || die
-# 	# eend $? || die
-# 	# sed -i "s/\"dependencies\": {/\"dependencies\": {\"@vscode\/ripgrep\": \"^${VS_RIPGREP_V}\",/" package.json || die
-
-# 	#rm extensions/css-language-features/server/test/pathCompletionFixtures/src/data/foo.asar
-# 	#rm -rf extensions/css-language-features/server/test > /dev/null || die
-# 	# rm -rf extensions/copilot > /dev/null || die
-
-# 	# einfo "Editing build/lib/getVersion.js"
-# 	# sed -i '/.*\!version.*/{s++if \(false\)\{+;h};${x;/./{x;q0};x;q1}' \
-# 	# 	build/lib/getVersion.ts || die
-
-# 	# einfo "Copying @vscode/vsce-sign"
-# 	# cp -r build/node_modules/@vscode/vsce* node_modules/@vscode/ || die
-
-# 	#TODO Although this allows the build to continue, it renders vscode unusable
-# 	#TODO Does it really? Investigate later
-# 	# einfo "Fixing l10n-dev"
-# 	# sed -i 's/return await import_web_tree_sitter/return null; await import_web_tree_sitter/' node_modules/@vscode/l10n-dev/dist/main.js || die
-# }
+src_configure() {
+	cargo_src_configure
+}
 
 src_compile() {
-	electron-r1_env_setup
-	# if [ -d ".git" ]; then
-	#     COMMIT_ID="$(git rev-parse HEAD)"
-	# else
-	# 	if [ -z "$CODE_COMMIT_ID" ]; then
-	# 		COMMIT_ID="${PV}"
-	# 	else
-	# 		COMMIT_ID="${CODE_COMMIT_ID}"
-	# 	fi
-	# fi
-	# export BUILD_SOURCEVERSION="${COMMIT_ID}"
+	# --- CLI (bun) ---
 
-	# local myarch="$(tc-arch)"
+	# Install the bun version the tree's packageManager field pins (the
+	# build scripts refuse to run under any other version), the way the
+	# 1.x ebuilds install bun.
+	local bun_ver
+	bun_ver=$(node -p "require('${S}/package.json').packageManager.split('@')[1]") || die
 
-	# if [[ $myarch = amd64 ]]; then
-	# 	VSCODE_ARCH="x64"
-	# elif [[ $myarch = x86 ]]; then
-	# 	VSCODE_ARCH="ia32"
-	# elif [[ $myarch = arm64 ]]; then
-	# 	VSCODE_ARCH="arm64"
-	# elif [[ $myarch = arm ]]; then
-	# 	VSCODE_ARCH="armhf"
-	# elif [[ $myarch = ppc64 ]]; then
-	# 	VSCODE_ARCH="ppc64"
-	# else
-	# 	die "Failed to determine target arch, got '$myarch'."
-	# fi
-
-	if [[ ${PV} != *9999* ]]; then
-		export OPENCODE_VERSION="${PV}"
-		export OPENCODE_CHANNEL='prod'
-	fi
-
-	einfo "Installing node_modules"
-
-	OLD_PATH=$PATH
-	PATH="$T/bun/node_modules/.bin:$PATH"
+	einfo "Installing bun ${bun_ver}"
+	mkdir -p "${T}/bun" || die
+	pushd "${T}/bun" > /dev/null || die
+	npm init -y
+	npm install "bun@${bun_ver}"
+	popd > /dev/null || die
+	PATH="${T}/bun/node_modules/.bin:${PATH}"
 	export PATH
 
-	mkdir "$T/bun"
-	pushd "$T/bun" > /dev/null || die
-		npm init -y
-		npm install bun
-	popd > /dev/null || die
-
+	einfo "Installing node_modules"
+	pushd "${S}" > /dev/null || die
 	bun install --frozen-lockfile --ignore-scripts || die
-
-	pushd "packages/opencode" > /dev/null || die
-		bun run ./script/build.ts --single --baseline --skip-install
-		# bun run ./script/schema.ts schema.json
+	# The root postinstall that --ignore-scripts skips: make node-pty's
+	# spawn-helper executable.
+	bun run --cwd packages/core fix-node-pty || die
 	popd > /dev/null || die
 
-	pushd "packages/desktop" > /dev/null || die
-		bun run build || die
-		# bun run package || die
-		# --dir: install only dist/linux-unpacked/resources/app.asar*, so no
-		# AppImage/deb/rpm targets and no appimagetool/fpm downloads either.
-		# --publish=never: the prod/beta config defines publish.github and
-		# CI detection would otherwise trigger implicit publishing.
-		# --config.electronDist: package against the system electron runtime
-		# (see electron-r1) instead of downloading the Electron dist zip.
-		/usr/bin/node node_modules/.bin/electron-builder --linux --dir --publish=never \
-			--config electron-builder.config.ts --config.electronDist=${ELECTRON_DIST}
+	# Dev builds report the workspace version; OPENCODE_VERSION/CHANNEL are
+	# only baked into the release ebuilds.
+	pushd "${S}/packages/cli" > /dev/null || die
+	local -x OPENCODE_DISABLE_MODELS_FETCH=1
+	bun --bun ./script/build.ts --single --baseline --skip-install --skip-ripgrep --skip-web-ui || die
 	popd > /dev/null || die
 
-	# export NODE_OPTIONS="--max-old-space-size=12192 --heapsnapshot-near-heap-limit=5"
-	# #? `exploration`, `insider`, `stable`
-	# export VSCODE_QUALITY="stable"
+	# --- desktop (Rust, the Rune framework) ---
 
-	# #TODO --experimental-strip-types until node>=22.18 stabilised
-	# if use temp-fix; then
-	# node --experimental-strip-types --optimize_for_size node_modules/gulp/bin/gulp.js vscode-linux-${VSCODE_ARCH}-min || die
-	# else
-	# # Real nodejs needed (/usr/bin/node). See https://github.com/microsoft/vscode-l10n/issues/104
-	# /usr/bin/node --experimental-strip-types --optimize_for_size node_modules/gulp/bin/gulp.js vscode-linux-${VSCODE_ARCH}-min || die
-	# fi
+	# Baked in at compile time (option_env!): the stable channel selects
+	# the production service file and the bundled-CLI search path
+	# (<prefix>/share/opencode/opencode-cli) that src_install provides.
+	# Thin LTO + 16 codegen units keep one rustc below the ~10 GB the
+	# shipping fat-LTO profile wants (upstream's nix derivation does the
+	# same).
+	local -x OPENCODE_RUNE_VERSION="${PV}"
+	local -x OPENCODE_RUNE_BUILD_CHANNEL='stable'
+	local -x OPENCODE_RUNE_SERVICE_FILE='service-prod.json'
+	local -x CARGO_PROFILE_RELEASE_LTO='thin'
+	local -x CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 
-	# #TODO: make reh use the same node at runtime as main vscode
-	# if use reh; then
-	# 	if use temp-fix; then
-	# 	node --experimental-strip-types --optimize_for_size node_modules/gulp/bin/gulp.js vscode-reh-linux-${VSCODE_ARCH}-min || die
-	# 	else
-	# 	# Real nodejs needed (/usr/bin/node). See https://github.com/microsoft/vscode-l10n/issues/104
-	# 	/usr/bin/node --experimental-strip-types --optimize_for_size node_modules/gulp/bin/gulp.js vscode-reh-linux-${VSCODE_ARCH}-min || die
-	# 	fi
-	# fi
-	# if use reh-web; then
-	# 	if use temp-fix; then
-	# 	node --experimental-strip-types --optimize_for_size node_modules/gulp/bin/gulp.js vscode-reh-web-linux-${VSCODE_ARCH}-min || die
-	# 	else
-	# 	# Real nodejs needed (/usr/bin/node). See https://github.com/microsoft/vscode-l10n/issues/104
-	# 	/usr/bin/node --experimental-strip-types --optimize_for_size node_modules/gulp/bin/gulp.js vscode-reh-web-linux-${VSCODE_ARCH}-min || die
-	# 	fi
-	# fi
+	pushd "${S}/packages/desktop" > /dev/null || die
+	cargo_src_compile -p opencode-desktop
+	popd > /dev/null || die
 }
 
 src_install() {
-	electron-r1_env_setup
-	insinto "/usr/$(get_libdir)/opencode"
-
-	# doins -r packages
-	# doins -r node_modules
-	# doins -r patches
-	# doins bun.lock
-	# doins package.json
-	# doins install
+	# --- CLI ---
+	local -a cli_bins=( "${S}"/packages/cli/dist/cli-linux-*/bin/opencode )
+	[[ ${#cli_bins[@]} -eq 1 && -x ${cli_bins[0]} ]] || die "no single CLI binary under packages/cli/dist"
 
 	exeinto "/usr/$(get_libdir)/opencode"
-	doexe packages/opencode/dist/opencode-linux-x64-baseline/bin/opencode
-	dosym "/usr/$(get_libdir)/opencode/opencode" /usr/bin/opencode
-	# install -Dm644 schema.json $out/share/opencode/schema.json
+	doexe "${cli_bins[0]}"
+	dosym "../$(get_libdir)/opencode/opencode" /usr/bin/opencode
 
-	insinto "/usr/$(get_libdir)/opencode/desktop"
+	# --- desktop ---
+	dobin "${S}/packages/desktop/target/$(usex debug debug release)/opencode-desktop"
 
-	doins -r packages/desktop/dist/linux-unpacked/resources/app.asar.unpacked
-	doins packages/desktop/dist/linux-unpacked/resources/app.asar
+	# The desktop locates its bundled CLI under <prefix>/share (the stable
+	# channel's find_bundled_cli path); point it at the CLI above and
+	# record the version beside it.
+	insinto /usr/share/opencode
+	echo "${PV}" > "${T}/opencode-cli.version" || die
+	doins "${T}/opencode-cli.version"
+	dosym "../../$(get_libdir)/opencode/opencode" /usr/share/opencode/opencode-cli
 
-	exeinto "/usr/$(get_libdir)/opencode/desktop"
-	cp "${FILESDIR}/read_flags_file" packages/desktop/dist/linux-unpacked/resources/opencode-desktop
-	sed -i "s|@ELECTRON@|opencode|" packages/desktop/dist/linux-unpacked/resources/opencode-desktop
+	# The externalized non-English locales the i18n build step emits for a
+	# non-local channel; the desktop resolves them under
+	# <prefix>/share/opencode-desktop/i18n.
+	local i18n_dir f
+	local -a i18n_files=()
+	i18n_dir=$(find "${S}/packages/desktop/target" -maxdepth 4 -type d -name i18n 2>/dev/null | head -n 1)
+	if [[ -n ${i18n_dir} ]]; then
+		for f in "${i18n_dir}"/*.txt "${i18n_dir}"/*.spans; do
+			[[ -f ${f} ]] && i18n_files+=( "${f}" )
+		done
+	fi
+	if [[ ${#i18n_files[@]} -gt 0 ]]; then
+		insinto /usr/share/opencode-desktop/i18n
+		doins "${i18n_files[@]}"
+	else
+		ewarn "no i18n locale files found under packages/desktop/target"
+	fi
 
-	echo "ELECTRON_FORCE_IS_PACKAGED=1 OPENCODE_ENABLE_EXA=1 OPENCODE_EXPERIMENTAL_LSP_TOOL=1 \"/usr/$(get_libdir)/electron-${ELECTRON_SLOT}/electron\" \
-/usr/$(get_libdir)/opencode/desktop/app.asar \"\${flags[@]}\" \"\$@\"" >> packages/desktop/dist/linux-unpacked/resources/opencode-desktop
-	doexe packages/desktop/dist/linux-unpacked/resources/opencode-desktop
-	dosym "/usr/$(get_libdir)/opencode/desktop/opencode-desktop" /usr/bin/opencode-desktop
-
-	# Install icons
-	local branding size
-	for size in 32 64 128 ; do
-		newicon -s ${size} "packages/desktop/icons/prod/${size}x${size}.png" \
+	# Icons (the sizes upstream's Linux packaging installs)
+	local size
+	for size in 16 22 24 32 48 64 128 256; do
+		newicon -s "${size}" "${S}/packages/desktop/apps/desktop/assets/icon-prod/linux/${size}.png" \
 			ai.opencode.desktop.png
 	done
+	newicon -s 512 "${S}/packages/desktop/apps/desktop/assets/icon-prod/art-512.png" \
+		ai.opencode.desktop.png
 
-	# install -Dm644 resources/ai.opencode.desktop.metainfo.xml \
-    #   "$out/share/metainfo/ai.opencode.desktop.metainfo.xml"
-
+	# Desktop entry claiming the app's URL scheme, the way upstream's
+	# .deb/.rpm entries do (opencode:// links then reach the app).
 	make_desktop_entry "/usr/bin/opencode-desktop %U" OpenCode \
-		"ai.opencode.desktop" "Development;" 'StartupWMClass=opencode'
+		"ai.opencode.desktop" "Development;" \
+		'StartupWMClass=ai.opencode.desktop\nMimeType=x-scheme-handler/opencode;'
+
+	dodoc "${S}/LICENSE" "${S}/packages/desktop/THIRD_PARTY_NOTICES.md"
 }
 
-pkg_postrm() {
+pkg_postinst() {
 	xdg_icon_cache_update
 	xdg_desktop_database_update
 }
 
-pkg_postinst() {
+pkg_postrm() {
 	xdg_icon_cache_update
 	xdg_desktop_database_update
 }
