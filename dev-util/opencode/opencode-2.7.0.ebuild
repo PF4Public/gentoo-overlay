@@ -45,9 +45,9 @@ COMMON_DEPEND="
 # libxkbcommon serves both.
 RDEPEND="
 	${COMMON_DEPEND}
+	media-libs/alsa-lib
 	media-libs/fontconfig
 	media-libs/vulkan-loader
-	media-sound/alsa-lib
 	sys-apps/dbus
 	virtual/opengl
 	x11-libs/libxkbcommon
@@ -67,7 +67,7 @@ RDEPEND="
 DEPEND="${COMMON_DEPEND}"
 
 BDEPEND="
-	virtual/pkg-config
+	virtual/pkgconfig
 	amd64? ( dev-lang/nasm )
 	>=net-libs/nodejs-7.6.0[npm]
 "
