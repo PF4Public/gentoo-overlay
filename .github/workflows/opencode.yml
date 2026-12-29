@@ -45,7 +45,10 @@ jobs:
     needs: filter
     if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # the v2 ebuilds build the Rune desktop (a ~340-crate Rust workspace,
+    # thin-LTO) plus the bun CLI; a dispatch builds two of them (newest
+    # release + live) in this one job
+    timeout-minutes: 240
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -108,9 +111,12 @@ jobs:
         with:
           prefix: ci
 
+  # the electron-slot matrix is a 1.x concern (the v2 ebuilds have no
+  # electron and no slot USE flags), so it only runs when a 1.x ebuild is
+  # in the resolved set
   ebuild:
     needs: [filter, build]
-    if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true'
+    if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true' && contains(needs.filter.outputs.ebuilds, 'opencode-1.')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     continue-on-error: ${{ matrix.experimental || false }}
