@@ -950,6 +950,10 @@ src_prepare() {
 		"${FILESDIR}/chromium-157-qr-code-generator-cxx-fallback.patch"
 		"${FILESDIR}/chromium-160-gn-fixes.patch"
 		"${FILESDIR}/chromium-157-bindgen-libclang-paths.patch"
+		# strips that patch's bindgen resource-dir pins from the crubit
+		# tool's clang args (its embedded clang would otherwise resolve
+		# <stddef.h> to the wrong version's and libc++'s cstddef errors)
+		"${FILESDIR}/crubit-strip-resource-dir.patch"
 		"${FILESDIR}/cr159-compiler.patch"
 		# CL 7980058 put the GTK 3 signatures of
 		# gtk_icon_theme_{get,set}_search_path() into the shared ui/gtk/gtk.sigs,
@@ -2208,9 +2212,11 @@ EOF
 		# runs against the system rust as-is; its crubit support headers
 		# match ${crubit_src} at CRUBIT_REVISION, so its generated
 		# bindings compile against the support sources staged below.
+		# The tarball's own bin/rustfmt comes along for the formatter
+		# staging further below.
 		mkdir -p "${WORKDIR}/rust-toolchain-bin" || die
 		tar xJf "${DISTDIR}/chromium-rust-toolchain-${RUST_SHORT_HASH}-${BUNDLED_CLANG_VER%-*}.tar.xz" \
-			-C "${WORKDIR}/rust-toolchain-bin" bin/rs_bindings_from_cc \
+			-C "${WORKDIR}/rust-toolchain-bin" bin/rs_bindings_from_cc bin/rustfmt \
 			|| die "Failed to unpack the prebuilt rs_bindings_from_cc"
 		cp "${WORKDIR}/rust-toolchain-bin/bin/rs_bindings_from_cc" "${crubit_root}/bin/" || die
 
@@ -2229,11 +2235,12 @@ EOF
 		# driver; system-LLVM builds (dev-lang/rust) resolve it via ld.so.cache
 		[[ -z ${libllvm} ]] || cp "${libllvm}" "${crubit_root}/lib/" || die
 
-		# crubit formats generated bindings with the slot's rustfmt when the
-		# canonical root is used
-		local rustfmt="$(get_rust_prefix)/bin/rustfmt"
-		[[ -x ${rustfmt} ]] || die "rustfmt not found at ${rustfmt}"
-		ln -sf "${rustfmt}" "${crubit_root}/bin/rustfmt" || die
+		# crubit formats generated bindings with the canonical root's own
+		# rustfmt (crubit_shared_args.gni); stage the tarball's rather than
+		# the slot's - piping generated code through the slot's rustfmt made
+		# the tool panic ("Failed to write to rustfmt stdin", exit 250 on
+		# orb_sniffers_rs_api), while upstream always uses the toolchain's
+		cp "${WORKDIR}/rust-toolchain-bin/bin/rustfmt" "${crubit_root}/bin/" || die
 
 		# The rs_std gen action also formats the generated C++ with the
 		# clang-format upstream expects at buildtools/linux64-format
