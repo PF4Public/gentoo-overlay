@@ -954,9 +954,6 @@ src_prepare() {
 		# tool's clang args (its embedded clang would otherwise resolve
 		# <stddef.h> to the wrong version's and libc++'s cstddef errors)
 		"${FILESDIR}/crubit-strip-resource-dir.patch"
-		# leaves crubit's rustfmt_exe_path undefined - neither the slot's
-		# nor the toolchain's rustfmt survives every token stream
-		"${FILESDIR}/crubit-skip-rustfmt.patch"
 		"${FILESDIR}/cr159-compiler.patch"
 		# CL 7980058 put the GTK 3 signatures of
 		# gtk_icon_theme_{get,set}_search_path() into the shared ui/gtk/gtk.sigs,
@@ -2215,11 +2212,19 @@ EOF
 		# runs against the system rust as-is; its crubit support headers
 		# match ${crubit_src} at CRUBIT_REVISION, so its generated
 		# bindings compile against the support sources staged below.
+		# The tarball's rustfmt comes with it, plus the rustc driver it
+		# links (RUNPATH $ORIGIN/../lib): that rustfmt is 1.12.0-nightly
+		# from the tarball's own rustc (b8794ab3b9) and dies at load
+		# without that lib, while the slot's stable rustfmt crashes on
+		# some crubit token streams - the tarball pair is what upstream
+		# uses and what works for both tool directions.
 		mkdir -p "${WORKDIR}/rust-toolchain-bin" || die
 		tar xJf "${DISTDIR}/chromium-rust-toolchain-${RUST_SHORT_HASH}-${BUNDLED_CLANG_VER%-*}.tar.xz" \
-			-C "${WORKDIR}/rust-toolchain-bin" bin/rs_bindings_from_cc \
-			|| die "Failed to unpack the prebuilt rs_bindings_from_cc"
+			-C "${WORKDIR}/rust-toolchain-bin" --wildcards \
+			'bin/rs_bindings_from_cc' 'bin/rustfmt' 'lib/librustc_driver-*.so' \
+			|| die "Failed to unpack the prebuilt crubit tools and rustfmt"
 		cp "${WORKDIR}/rust-toolchain-bin/bin/rs_bindings_from_cc" "${crubit_root}/bin/" || die
+		cp "${WORKDIR}/rust-toolchain-bin/bin/rustfmt" "${crubit_root}/bin/" || die
 
 		# Support sources for //build/rust/crubit
 		mkdir -p "${crubit_root}/lib/third_party/crubit" || die
@@ -2229,17 +2234,17 @@ EOF
 		# The tool runs against the slot's librustc_driver at runtime
 		local libllvm=""
 		cp "${driver}" "${crubit_root}/lib/" || die
+		# The tarball's rustfmt links its own rustc driver (RUNPATH
+		# $ORIGIN/../lib) - stage it beside the slot's (different hash,
+		# no clash); without it rustfmt dies at load and every crubit
+		# action that formats fails
+		cp "${WORKDIR}/rust-toolchain-bin"/lib/librustc_driver-*.so "${crubit_root}/lib/" || die
 		for f in "$(get_rust_prefix)"/lib/libLLVM.so.*; do
 			[[ -f ${f} ]] && { libllvm=${f}; break; }
 		done
 		# Toolchains shipping their own LLVM (rust-bin) need it alongside the
 		# driver; system-LLVM builds (dev-lang/rust) resolve it via ld.so.cache
 		[[ -z ${libllvm} ]] || cp "${libllvm}" "${crubit_root}/lib/" || die
-
-		# No rustfmt is staged: crubit-skip-rustfmt.patch leaves
-		# rustfmt_exe_path undefined - neither the slot's nor the
-		# toolchain's rustfmt survives every token stream the staged
-		# tools emit (see the patch comment)
 
 		# The rs_std gen action also formats the generated C++ with the
 		# clang-format upstream expects at buildtools/linux64-format
