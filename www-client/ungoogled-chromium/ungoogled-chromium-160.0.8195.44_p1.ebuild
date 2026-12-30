@@ -954,6 +954,9 @@ src_prepare() {
 		# tool's clang args (its embedded clang would otherwise resolve
 		# <stddef.h> to the wrong version's and libc++'s cstddef errors)
 		"${FILESDIR}/crubit-strip-resource-dir.patch"
+		# leaves crubit's rustfmt_exe_path undefined - neither the slot's
+		# nor the toolchain's rustfmt survives every token stream
+		"${FILESDIR}/crubit-skip-rustfmt.patch"
 		"${FILESDIR}/cr159-compiler.patch"
 		# CL 7980058 put the GTK 3 signatures of
 		# gtk_icon_theme_{get,set}_search_path() into the shared ui/gtk/gtk.sigs,
@@ -2212,11 +2215,9 @@ EOF
 		# runs against the system rust as-is; its crubit support headers
 		# match ${crubit_src} at CRUBIT_REVISION, so its generated
 		# bindings compile against the support sources staged below.
-		# The tarball's own bin/rustfmt comes along for the formatter
-		# staging further below.
 		mkdir -p "${WORKDIR}/rust-toolchain-bin" || die
 		tar xJf "${DISTDIR}/chromium-rust-toolchain-${RUST_SHORT_HASH}-${BUNDLED_CLANG_VER%-*}.tar.xz" \
-			-C "${WORKDIR}/rust-toolchain-bin" bin/rs_bindings_from_cc bin/rustfmt \
+			-C "${WORKDIR}/rust-toolchain-bin" bin/rs_bindings_from_cc \
 			|| die "Failed to unpack the prebuilt rs_bindings_from_cc"
 		cp "${WORKDIR}/rust-toolchain-bin/bin/rs_bindings_from_cc" "${crubit_root}/bin/" || die
 
@@ -2235,12 +2236,10 @@ EOF
 		# driver; system-LLVM builds (dev-lang/rust) resolve it via ld.so.cache
 		[[ -z ${libllvm} ]] || cp "${libllvm}" "${crubit_root}/lib/" || die
 
-		# crubit formats generated bindings with the canonical root's own
-		# rustfmt (crubit_shared_args.gni); stage the tarball's rather than
-		# the slot's - piping generated code through the slot's rustfmt made
-		# the tool panic ("Failed to write to rustfmt stdin", exit 250 on
-		# orb_sniffers_rs_api), while upstream always uses the toolchain's
-		cp "${WORKDIR}/rust-toolchain-bin/bin/rustfmt" "${crubit_root}/bin/" || die
+		# No rustfmt is staged: crubit-skip-rustfmt.patch leaves
+		# rustfmt_exe_path undefined - neither the slot's nor the
+		# toolchain's rustfmt survives every token stream the staged
+		# tools emit (see the patch comment)
 
 		# The rs_std gen action also formats the generated C++ with the
 		# clang-format upstream expects at buildtools/linux64-format
