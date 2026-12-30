@@ -836,6 +836,81 @@ src_unpack() {
 	# from it when !bundled-toolchain)
 	if use !bundled-toolchain; then
 		unpack "crubit-${CRUBIT_REVISION}.tar.gz"
+		# The prebuilt crubit tools and the rustfmt pair from the
+		# rust-toolchain tarball, staged in src_configure - one unpack
+		# pass over the tarball for all three members
+		mkdir -p "${WORKDIR}/rust-toolchain-bin" || die
+		tar xJf "${DISTDIR}/chromium-rust-toolchain-${RUST_SHORT_HASH}-${BUNDLED_CLANG_VER%-*}.tar.xz" \
+			-C "${WORKDIR}/rust-toolchain-bin" --wildcards \
+			'bin/rs_bindings_from_cc' 'bin/rustfmt' 'lib/librustc_driver-*.so' \
+			|| die "Failed to unpack the prebuilt crubit tools and rustfmt"
+
+		local crubit_src="${WORKDIR}/crubit-${CRUBIT_REVISION}"
+		local crubit_vendor="${WORKDIR}/crubit-vendor"
+
+		# Vendored cargo sources for the offline tool build
+		mkdir -p "${crubit_vendor}" || die
+		for i in "${CRATES[@]}"; do
+			local crate_dir="${crubit_vendor}/${i// /_}"
+			mkdir -p "${crate_dir}" || die
+			tar xzf "${DISTDIR}/${i// /-}.crate" -C "${crate_dir}" --strip-components=1 || die
+			(
+				cd "${crate_dir}" || exit 1
+				python3 - "${DISTDIR}/${i// /-}.crate" <<'EOF'
+import hashlib, json, os, sys
+pkg = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+files = {}
+for root, _, names in os.walk("."):
+	for n in names:
+		p = os.path.join(root, n)
+		if os.path.relpath(p) == ".cargo-checksum.json":
+			continue
+		files[os.path.relpath(p)] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+json.dump({"files": files, "package": pkg}, open(".cargo-checksum.json", "w"))
+EOF
+			) || die
+		done
+		mkdir -p "${crubit_src}/.cargo" || die
+		printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "%s"\n' \
+			"${crubit_vendor}" > "${crubit_src}/.cargo/config.toml" || die
+
+		# cc_bindings_from_rs links the slot's rustc internals (hence
+		# USE=rustc-dev); the RUNPATH $ORIGIN/../lib lets it find the
+		# librustc_driver staged next to it in src_configure
+		# cargo_bin/rustc_bin and rustc_host are globals (no local): the
+		# cargo build and the link args in src_configure use all three
+		if [[ ${RUST_TYPE} == binary ]]; then
+			cargo_bin="$(get_rust_prefix)/bin/cargo"
+			rustc_bin="$(get_rust_prefix)/bin/rustc"
+		else
+			cargo_bin="${EPREFIX}/usr/bin/cargo-${RUST_SLOT}"
+			rustc_bin="${EPREFIX}/usr/bin/rustc-${RUST_SLOT}"
+		fi
+
+		# dev-lang/rust-bin's rustc-dev USE flag fetches the component
+		# tarball but never installs it (portage bug), a binpkg merge
+		# fetches no source distfiles at all, and the merge sandbox
+		# forbids writing into the installed prefix, so stage the
+		# component into WORKDIR and add its lib dir to the crate
+		# search path in src_configure; dev-lang/rust installs it via x.py
+		if [[ ${RUST_TYPE} == binary ]]; then
+			local rustc_dev=""
+			rustc_ver=$("${rustc_bin}" -vV | sed -n 's/^release: //p')
+			rustc_host=$("${rustc_bin}" -vV | sed -n 's/^host: //p')
+			for d in "${DISTDIR}" "/var/cache/distfiles"; do
+				[[ -f ${d}/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz ]] && { rustc_dev=${d}/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz; break; }
+			done
+			if [[ -z ${rustc_dev} ]]; then
+				rustc_dev="${WORKDIR}/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz"
+				curl -sfL --retry 3 -o "${rustc_dev}" \
+					"https://static.rust-lang.org/dist/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz" \
+					|| die "fetching the rustc-dev component failed"
+			fi
+			mkdir -p "${WORKDIR}/rustc-dev" || die
+			tar xJf "${rustc_dev}" -C "${WORKDIR}/rustc-dev" --strip-components=2 --exclude rustc-src || die
+			ls "${WORKDIR}/rustc-dev"/lib/rustlib/*/lib/librustc_hir-*.rmeta >/dev/null || die "rustc-dev rmetas missing after extraction"
+		fi
+
 	fi
 
 	# # This is a dirty hack, but we need rollup to build successfully and it's proving to be challenging
@@ -2109,70 +2184,7 @@ src_configure() {
 		# enables rustfmt/clang-format on the generated bindings, as upstream
 		# does).
 		local crubit_src="${WORKDIR}/crubit-${CRUBIT_REVISION}"
-		local crubit_vendor="${WORKDIR}/crubit-vendor"
 		local crubit_root=third_party/rust-toolchain
-
-		# Vendored cargo sources for the offline tool build
-		mkdir -p "${crubit_vendor}" || die
-		for i in "${CRATES[@]}"; do
-			local crate_dir="${crubit_vendor}/${i// /_}"
-			mkdir -p "${crate_dir}" || die
-			tar xzf "${DISTDIR}/${i// /-}.crate" -C "${crate_dir}" --strip-components=1 || die
-			(
-				cd "${crate_dir}" || exit 1
-				python3 - "${DISTDIR}/${i// /-}.crate" <<'EOF'
-import hashlib, json, os, sys
-pkg = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
-files = {}
-for root, _, names in os.walk("."):
-	for n in names:
-		p = os.path.join(root, n)
-		if os.path.relpath(p) == ".cargo-checksum.json":
-			continue
-		files[os.path.relpath(p)] = hashlib.sha256(open(p, "rb").read()).hexdigest()
-json.dump({"files": files, "package": pkg}, open(".cargo-checksum.json", "w"))
-EOF
-			) || die
-		done
-		mkdir -p "${crubit_src}/.cargo" || die
-		printf '[source.crates-io]\nreplace-with = "vendored-sources"\n\n[source.vendored-sources]\ndirectory = "%s"\n' \
-			"${crubit_vendor}" > "${crubit_src}/.cargo/config.toml" || die
-
-		# cc_bindings_from_rs links the slot's rustc internals (hence
-		# USE=rustc-dev); the RUNPATH $ORIGIN/../lib lets it find the
-		# librustc_driver staged next to it below
-		local cargo_bin rustc_bin
-		if [[ ${RUST_TYPE} == binary ]]; then
-			cargo_bin="$(get_rust_prefix)/bin/cargo"
-			rustc_bin="$(get_rust_prefix)/bin/rustc"
-		else
-			cargo_bin="${EPREFIX}/usr/bin/cargo-${RUST_SLOT}"
-			rustc_bin="${EPREFIX}/usr/bin/rustc-${RUST_SLOT}"
-		fi
-
-		# dev-lang/rust-bin's rustc-dev USE flag fetches the component
-		# tarball but never installs it (portage bug), a binpkg merge
-		# fetches no source distfiles at all, and the merge sandbox
-		# forbids writing into the installed prefix, so stage the
-		# component into WORKDIR and add its lib dir to the crate
-		# search path below; dev-lang/rust installs it via x.py
-		if [[ ${RUST_TYPE} == binary ]]; then
-			local rustc_ver rustc_host rustc_dev=""
-			rustc_ver=$("${rustc_bin}" -vV | sed -n 's/^release: //p')
-			rustc_host=$("${rustc_bin}" -vV | sed -n 's/^host: //p')
-			for d in "${DISTDIR}" "/var/cache/distfiles"; do
-				[[ -f ${d}/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz ]] && { rustc_dev=${d}/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz; break; }
-			done
-			if [[ -z ${rustc_dev} ]]; then
-				rustc_dev="${WORKDIR}/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz"
-				curl -sfL --retry 3 -o "${rustc_dev}" \
-					"https://static.rust-lang.org/dist/rustc-dev-${rustc_ver}-${rustc_host}.tar.xz" \
-					|| die "fetching the rustc-dev component failed"
-			fi
-			mkdir -p "${WORKDIR}/rustc-dev" || die
-			tar xJf "${rustc_dev}" -C "${WORKDIR}/rustc-dev" --strip-components=2 --exclude rustc-src || die
-			ls "${WORKDIR}/rustc-dev"/lib/rustlib/*/lib/librustc_hir-*.rmeta >/dev/null || die "rustc-dev rmetas missing after extraction"
-		fi
 
 		local f driver=""
 		for f in "$(get_rust_prefix)"/lib/librustc_driver-*.so \
@@ -2208,21 +2220,14 @@ EOF
 		cp "${crubit_src}/target/release/cc_bindings_from_rs" "${crubit_root}/bin/" || die
 
 		# rs_bindings_from_cc never reads rust rmetas (it parses C++
-		# headers), so the prebuilt one from the rust-toolchain tarball
-		# runs against the system rust as-is; its crubit support headers
-		# match ${crubit_src} at CRUBIT_REVISION, so its generated
-		# bindings compile against the support sources staged below.
-		# The tarball's rustfmt comes with it, plus the rustc driver it
-		# links (RUNPATH $ORIGIN/../lib): that rustfmt is 1.12.0-nightly
-		# from the tarball's own rustc (b8794ab3b9) and dies at load
-		# without that lib, while the slot's stable rustfmt crashes on
-		# some crubit token streams - the tarball pair is what upstream
-		# uses and what works for both tool directions.
-		mkdir -p "${WORKDIR}/rust-toolchain-bin" || die
-		tar xJf "${DISTDIR}/chromium-rust-toolchain-${RUST_SHORT_HASH}-${BUNDLED_CLANG_VER%-*}.tar.xz" \
-			-C "${WORKDIR}/rust-toolchain-bin" --wildcards \
-			'bin/rs_bindings_from_cc' 'bin/rustfmt' 'lib/librustc_driver-*.so' \
-			|| die "Failed to unpack the prebuilt crubit tools and rustfmt"
+		# headers), so the prebuilt one unpacked in src_unpack runs
+		# against the system rust as-is; its crubit support headers match
+		# ${crubit_src} at CRUBIT_REVISION, so its generated bindings
+		# compile against the support sources staged below.  The tarball's
+		# rustfmt (1.12.0-nightly, what upstream uses) comes with the
+		# rustc driver it links (RUNPATH $ORIGIN/../lib, staged further
+		# below): the tarball rustfmt dies at load without that lib, and
+		# the slot's stable rustfmt crashes on some crubit token streams.
 		cp "${WORKDIR}/rust-toolchain-bin/bin/rs_bindings_from_cc" "${crubit_root}/bin/" || die
 		cp "${WORKDIR}/rust-toolchain-bin/bin/rustfmt" "${crubit_root}/bin/" || die
 
