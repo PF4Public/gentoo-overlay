@@ -1,0 +1,35 @@
+--- a/.gn
++++ b/.gn
+@@ -16,10 +16,7 @@
+ # Ignore PYTHON* env vars and disable site/site-packages to ensure actions are
+ # reproducible.
+ # LINT.IfChange(script_executable)
+-script_executable = [
+-  "//third_party/cpython3/host/bin/python3",
+-  "-ES",
+-]
++script_executable = "python3"
+ 
+ # LINT.ThenChange(//build/config/siso/platform.star:python_bin)
+ 
+@@ -103,7 +100,7 @@
+ # generated files in targets matching these patterns will not have their
+ # includes checked when you run "gn check --check-generated". The other files in
+ # these targets are still checked.
+-no_check_generated_targets = no_check_generated_targets_untriaged
++no_check_targets += no_check_generated_targets_untriaged
+ 
+ # These are the list of GN files that run exec_script. This allowlist exists
+ # to force additional review for new uses of exec_script, which is strongly
+@@ -195,11 +192,3 @@
+       # Requires to enumerate policy template yaml files.
+       "//components/policy/BUILD.gn",
+     ]
+-
+-# Entries in the allowlist should have a justification for why we need them. New
+-# entries should in this list should be reviewed by a member of the chrome build
+-# team.
+-# entries in this list should be reviewed by a member of the chrome build team.
+-allow_circular_includes_from_allowlist =
+-    allow_circular_includes_from_untriaged + project_bedrock_circular_includes +
+-    []

@@ -1,0 +1,40 @@
+--- a/build/rust/gni_impl/rust_api_from_cpp_wrapper.py
++++ b/build/rust/gni_impl/rust_api_from_cpp_wrapper.py
+@@ -54,6 +54,37 @@
+     generator_args = args.args[:clang_split_index]
+     clang_args = filter_clang_args(args.args[clang_split_index + 1 :])
+ 
++    # Gentoo adaptation: the ebuild points bindgen at the system clang's
++    # resource dir (bindgen_clang_resource_dir / bindgen_extra_clang_args,
++    # wired into the shared libclang args by the bindgen-libclang-paths
++    # patch), and those pins reach this tool too.  rs_bindings_from_cc
++    # carries its own embedded clang: a resource dir or -I from a different
++    # clang version shadows libc++'s stddef.h and the parse dies with
++    # "<cstddef> tried including <stddef.h> but didn't find libc++'s
++    # <stddef.h> header".  Drop clang-resource-dir pins here; the embedded
++    # clang then resolves the C++ standard headers through the -isystem
++    # libc++ dirs and the rest through the system headers.
++    def _is_resource_path(p):
++        return 'lib/clang/' in p
++
++    _stripped = []
++    _i = 0
++    while _i < len(clang_args):
++        _a = clang_args[_i]
++        if _a in ('-resource-dir', '-I') and _i + 1 < len(clang_args) \
++                and _is_resource_path(clang_args[_i + 1]):
++            _i += 2
++            continue
++        if _a.startswith('-I') and len(_a) > 2 and _is_resource_path(_a[2:]):
++            _i += 1
++            continue
++        if _a.startswith('-resource-dir=') and _is_resource_path(_a.partition('=')[2]):
++            _i += 1
++            continue
++        _stripped.append(_a)
++        _i += 1
++    clang_args = _stripped
++
+     if 'CRUBIT_DEBUG' in os.environ:
+         generator_args.append(
+             f'--ir_out={args.flagfile_path.with_suffix(".ir")}'
