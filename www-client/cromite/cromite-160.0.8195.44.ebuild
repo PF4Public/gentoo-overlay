@@ -97,11 +97,7 @@ COPIUM_COMMIT="3c7e56fb4523b43b47595bb3a22f77178fc76293"
 # System-rust builds also fetch the rust-toolchain tarball: src_configure
 # stages its prebuilt rs_bindings_from_cc for the crubit root (the tool
 # never reads rust rmetas, so the prebuilt one works against system rust).
-SRC_URI="https://gitlab.com/Matt.Jolly/chromium-patches/-/archive/${PATCH_V}/chromium-patches-${PATCH_V}.tar.bz2
-	!bundled-toolchain? (
-		https://codeberg.org/selfisekai/copium/archive/${COPIUM_COMMIT}.tar.gz
-			-> chromium-patches-copium-${COPIUM_COMMIT:0:10}.tar.gz
-	)
+SRC_URI="
 	bundled-toolchain? (
 		https://commondatastorage.googleapis.com/chromium-browser-clang/Linux_x64/clang-${BUNDLED_CLANG_VER}.tar.xz
 			-> chromium-clang-${BUNDLED_CLANG_VER}.tar.xz
@@ -785,12 +781,6 @@ src_unpack() {
 		unpack "${CHROMIUM_TARBALL_FILE}"
 	fi
 
-	unpack chromium-patches-${PATCH_V}.tar.bz2
-	# These should only be required when we're not using the official toolchain
-	if use !bundled-toolchain; then
-		unpack chromium-patches-copium-${COPIUM_COMMIT:0:10}.tar.gz
-	fi
-
 	if use test; then
 		# This just contains a bunch of font files that need to be unpacked (or moved) to the correct location.
 		local testfonts_dir="${WORKDIR}/chromium-${PV/_*}/third_party/test_fonts/test_fonts"
@@ -966,14 +956,8 @@ src_prepare() {
 
 	FAILED_PATCHES=()
 
-	rm "${WORKDIR}/chromium-patches-${PATCH_V}/common/cr131-unbundle-icu-target.patch"
-	rm "${WORKDIR}/chromium-patches-${PATCH_V}/common/cr152-revert-to-rollup-wasm.patch"
-	rm "${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr149-bindgen-libclang-paths.patch"
 	# cr149-fix-rust.patch (upstream 7726290) is obsolete on 159: rustc_exe_path
 	# in build/config/rust.gni already resolves from $rust_sysroot
-	rm "${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr149-fix-rust.patch"
-	rm "${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr152-fix-rust-2-oxidize-harder.patch"
-	rm "${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr152-compiler.patch"
 
 	if use !bundled-toolchain && ver_test "${RUST_SLOT}" -ge "1.95.0"; then
 		sed -i '/SupportedLaneCount/d' third_party/rust/chromium_crates_io/vendor/bytemuck-v1/src/zeroable.rs || die
@@ -987,13 +971,13 @@ src_prepare() {
 		# common/ is listed file-by-file (not the dir) because 159 needs the
 		# re-derived cr149-channel-aware-build-r1 (GetDesktopName moved to
 		# version_info::nix), which cannot serve the 158 trees
-		"${WORKDIR}/chromium-patches-${PATCH_V}/common/cr109-system-zlib.patch"
-		"${WORKDIR}/chromium-patches-${PATCH_V}/common/cr138-nodejs-version-check.patch"
-		"${WORKDIR}/chromium-patches-${PATCH_V}/common/cr144-glibc-2.43.patch"
-		"${WORKDIR}/chromium-patches-${PATCH_V}/common/cr145-oauth2-client-switches.patch"
-		"${WORKDIR}/chromium-patches-${PATCH_V}/common/cr148-v8-fix-cfi-sanitizer-set-death-callback.patch"
+		"${FILESDIR}/chromium-patches/common/cr109-system-zlib.patch"
+		"${FILESDIR}/chromium-patches/common/cr138-nodejs-version-check.patch"
+		"${FILESDIR}/chromium-patches/common/cr144-glibc-2.43.patch"
+		"${FILESDIR}/chromium-patches/common/cr145-oauth2-client-switches.patch"
+		"${FILESDIR}/chromium-patches/common/cr148-v8-fix-cfi-sanitizer-set-death-callback.patch"
 		"${FILESDIR}/chromium-patches/common/cr149-channel-aware-build-r1.patch"
-		"${WORKDIR}/chromium-patches-${PATCH_V}/common/cross-compile.patch"
+		"${FILESDIR}/chromium-patches/common/cross-compile.patch"
 		"${FILESDIR}/restore-x86-r4.patch"
 		"${FILESDIR}/chromium-152-ffmpeg-fix.patch"
 		"${FILESDIR}/chromium-159-ffmpeg-it35-revert.patch"
@@ -1040,7 +1024,7 @@ src_prepare() {
 		-e "s#(fb5c91b2895aa445d23aebf7f9e2189c-le64\.cache-)(9|10|11|12)#\1${fontconfig_cache_magic}#g" \
 		third_party/test_fonts/fontconfig/BUILD.gn || die "Failed to set fontconfig cache magic in BUILD.gn"
 
-	#cp -f ${WORKDIR}/chromium-patches-${PATCH_V}/*-compiler.patch "${T}/compiler.patch"
+	#cp -f ${FILESDIR}/chromium-patches/*-compiler.patch "${T}/compiler.patch"
 	##cp -f ${FILESDIR}/chromium-147-compiler.patch "${T}/compiler.patch"
 	#if ! use custom-cflags; then #See #25 #92
 	#	sed -i '/default_stack_frames/Q' "${T}/compiler.patch" || die
@@ -1078,8 +1062,8 @@ src_prepare() {
 		# + tint_use_system_go=true in the common myconf_gn below) because the
 		# lite tarball does not carry dawn's bundled CIPD Go.
 		PATCHES+=(
-			"${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr146-empty-parsed_rustc_args.patch"
-			"${WORKDIR}/chromium-patches-${PATCH_V}/toolchain/cr151-dawn-system-go.patch"
+			"${FILESDIR}/chromium-patches/toolchain/cr146-empty-parsed_rustc_args.patch"
+			"${FILESDIR}/chromium-patches/toolchain/cr151-dawn-system-go.patch"
 		)
 	else
 		# We don't need our toolchain patches if we're using the official toolchain
@@ -1104,33 +1088,19 @@ src_prepare() {
 		shopt -s nullglob
 		local -A slot_map=( [llvm]="${LLVM_SLOT}" [rust]="${RUST_SLOT}" )
 
-		for category in "${WORKDIR}/chromium-patches-${PATCH_V}"/*/; do
-			local category_name="${category%/}"
-			category_name="${category_name##*/}"
-
-			# Skip arch-specific categories
-			if [[ "${category_name}" == "ppc64le" ]]; then
-				use ppc64 || continue
-			fi
-
-			# We applied common patches above, no need to apply them again here
-			[[ "${category_name}" == "common" ]] && continue
-
-			# Unconditional patches for this category
-			local category_patches=( "${category}"*.patch )
-			[[ ${#category_patches[@]} -gt 0 ]] && PATCHES+=( "${category}" )
-
-			# Version-constrained subdirectories (e.g., llvm/lt-23/)
-			for constraint_dir in "${category}"*/; do
-				local dir_name="${constraint_dir%/}"
-				dir_name="${dir_name##*/}"
-				if [[ "${dir_name}" =~ ^lt-(.*)$ && -v slot_map[${category_name}] ]]; then
-					ver_test "${slot_map[${category_name}]}" -lt "${BASH_REMATCH[1]}" &&
-						PATCHES+=( "${constraint_dir}" )
-				fi
-			done
-		done
-
+		# Chromium build patches (vendored in files/chromium-patches), applied per category
+		PATCHES+=(
+			"${FILESDIR}/chromium-patches/toolchain/cr152-mold-unbundle.patch"
+		)
+		if [[ "${LLVM_SLOT}" -lt 23 ]]; then
+			PATCHES+=( "${FILESDIR}/chromium-patches/llvm/lt-23/" )
+		fi
+		if use ppc64; then
+			PATCHES+=( "${FILESDIR}/chromium-patches/ppc64le/" )
+		fi
+		if use !bundled-toolchain; then
+			PATCHES+=( "${FILESDIR}/copium/cr143-libsync-__BEGIN_DECLS.patch" )
+		fi
 		shopt -u nullglob
 
 		# Strictly speaking this doesn't need to be gated (no bundled toolchain for ppc64); it keeps the logic together
