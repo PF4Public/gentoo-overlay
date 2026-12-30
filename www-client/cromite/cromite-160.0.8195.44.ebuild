@@ -64,6 +64,10 @@ RUST_MIN_VER=1.97.1
 RUST_NEEDS_LLVM="yes please"
 RUST_OPTIONAL="yes" # Not actually optional, but we don't need system Rust (or LLVM) with USE=bundled-toolchain
 RUST_REQ_USE="rustfmt,rustc-dev" # rustfmt for bindgen output, rustc-dev for the crubit tool
+RUST_DEPEND="|| (
+	>=dev-lang/rust-bin-${RUST_MIN_VER}[${RUST_REQ_USE}]
+	>=dev-lang/rust-${RUST_MIN_VER}[${RUST_REQ_USE}]
+)"
 
 GC_SOLUTION_URI="https://chromium.googlesource.com/chromium/src"
 GC_CHECKOUT_DIR="${WORKDIR}"
@@ -83,9 +87,6 @@ inherit python-any-r1 readme.gentoo-r1 rust systemd toolchain-funcs xdg-utils gc
 DESCRIPTION="Cromite a Bromite fork with ad blocking and privacy enhancements; take back your browser!"
 HOMEPAGE="https://github.com/PF4Public/cromite"
 PPC64_HASH="fccedec8b13e2b874cda5746097065dac26286a2"
-PATCH_V="152"
-# PATCH_V="${PV%%\.*}"
-COPIUM_COMMIT="3c7e56fb4523b43b47595bb3a22f77178fc76293"
 # The rustc-dev components below are the binary Rust toolchain's rustc-dev
 # distfiles: dev-lang/rust-bin fetches them (USE=rustc-dev) but never
 # installs them, and src_configure stages one of them for the crubit tool.
@@ -144,6 +145,17 @@ SRC_URI="
 	)
 	https://github.com/PF4Public/${PN}/archive/${CROMITE_COMMIT_ID}.tar.gz -> ${PN}-${CROMITE_COMMIT_ID}.tar.gz
 "
+
+# Gentoo tarball:
+# https://chromium-tarballs.distfiles.gentoo.org/chromium-${PV/_*}.tar.xz -> chromium-${PV/_*}-gentoo.tar.xz
+
+# chromium-linux-tarballs
+# https://github.com/chromium-linux-tarballs/chromium-tarballs/releases/download/${PV/_*}/chromium-${PV/_*}-linux.tar.xz
+
+# Official tarball:
+# https://commondatastorage.googleapis.com/chromium-browser-official/chromium-${PV/_*}-lite.tar.xz
+
+# https://gitweb.gentoo.org/proj/chromium-tools.git/tree/get-chromium-licences.py @ 145.0.7632.76
 
 # Cargo closure of the crubit cc_bindings_from_rs tool (crubit's Cargo.lock),
 # vendored at build time for the offline cargo build.
@@ -274,16 +286,6 @@ fi
 SRC_URI+="!gclient? ( ${CHROMIUM_TARBALL_URI} )
 "
 
-# Gentoo tarball:
-# https://chromium-tarballs.distfiles.gentoo.org/chromium-${PV/_*}.tar.xz -> chromium-${PV/_*}-gentoo.tar.xz
-
-# chromium-linux-tarballs
-# https://github.com/chromium-linux-tarballs/chromium-tarballs/releases/download/${PV/_*}/chromium-${PV/_*}-linux.tar.xz
-
-# Official tarball:
-# https://commondatastorage.googleapis.com/chromium-browser-official/chromium-${PV/_*}-lite.tar.xz
-
-# https://gitweb.gentoo.org/proj/chromium-tools.git/tree/get-chromium-licences.py @ 145.0.7632.76
 LICENSE="Apache-2.0 Apache-2.0-with-LLVM-exceptions BSD BSD-2 Base64 Boost-1.0 CC-BY-3.0 CC-BY-4.0 Clear-BSD FFT2D FTL"
 LICENSE+=" IJG ISC LGPL-2 LGPL-2.1 MIT MPL-1.1 MPL-2.0 Ms-PL PSF-2 SGI-B-2.0 SSLeay SunSoft Unicode-3.0"
 LICENSE+=" Unicode-DFS-2015 Unlicense UoI-NCSA ZLIB libtiff openssl"
@@ -791,6 +793,16 @@ src_unpack() {
 
 	# We need to manually unpack this since M126 else we'd unpack one toolchain over the other.
 	# Since we're doing that anyway let's unpack to sensible locations to make symlink creation easier.
+	# Toolchain-agnostic: the bundled toolchain needs these too, so hoist them
+	# out of the system-only split below. cr146 guards cxx-bridge against an empty
+	# rustc --print cfg (parsed_rustc_args.cfg is None; the bundled build hit this).
+	# cr151 makes dawn's Tint generate_sources use the system Go (dev-lang/go BDEPEND +
+	# tint_use_system_go=true in the common myconf_gn below) because the lite tarball
+	# does not carry dawn's bundled CIPD Go.
+	PATCHES+=(
+		"${FILESDIR}/chromium-patches/toolchain/cr146-empty-parsed_rustc_args.patch"
+		"${FILESDIR}/chromium-patches/toolchain/cr151-dawn-system-go.patch"
+	)
 	if use bundled-toolchain; then
 		einfo "Unpacking bundled Clang ..."
 		mkdir -p "${WORKDIR}"/clang || die "Failed to create clang directory"
@@ -1055,22 +1067,12 @@ src_prepare() {
 		ln -s "${WORKDIR}"/rust-toolchain third_party/rust-toolchain || die "Failed to bundle rust"
 		cp "${WORKDIR}"/rust-toolchain/VERSION \
 			"${WORKDIR}"/rust-toolchain/INSTALLED_VERSION || die "Failed to set rust version"
-		# Toolchain-agnostic - the system branch applies these via the category
-		# loop below, but the bundled toolchain needs them too: cr146 guards
-		# cxx-bridge against the bundled rustc's empty rustc --print cfg, and
-		# cr151 makes dawn's Tint generator use the system Go (dev-lang/go BDEPEND
-		# + tint_use_system_go=true in the common myconf_gn below) because the
-		# lite tarball does not carry dawn's bundled CIPD Go.
-		PATCHES+=(
-			"${FILESDIR}/chromium-patches/toolchain/cr146-empty-parsed_rustc_args.patch"
-			"${FILESDIR}/chromium-patches/toolchain/cr151-dawn-system-go.patch"
-		)
 	else
 		# We don't need our toolchain patches if we're using the official toolchain
 
 		# Copium patches go here.
 		PATCHES+=(
-			"${WORKDIR}/copium/cr143-libsync-__BEGIN_DECLS.patch"
+			"${FILESDIR}/copium/cr143-libsync-__BEGIN_DECLS.patch"
 		)
 
 		# Automate conditional application of chromium-patches
