@@ -67,6 +67,18 @@ runs:
         # of dying on the first). Plain make.conf vars flow unfiltered into
         # the ebuild environment for source builds, so this reaches every
         # phase and job of every workflow without any ebuild change.
+        #
+        # Build parallelism, tuned for the free ubuntu-latest runner - the
+        # public-repo standard runner is 4 vCPU / 16 GB RAM / no swap (specs:
+        # https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+        # -j5 is RAM-bound, not CPU-bound: chromium/llvm TUs (LTO, debug info)
+        # take ~1-4 GB each, so 5 concurrent jobs keep the 4 cores busy while
+        # the peak stays under 16 GB (no swap to absorb an overshoot -> OOM).
+        # -l10 is the system-wide load cap, set to EMERGE_DEFAULT_OPTS --jobs 2
+        # x -j5 = 10 (the deps phase merges two packages at once, each running
+        # make at -j5); it is inert for a single ninja/make build, where -j5
+        # binds first. --jobs 2 fits the deps phase, which is mostly binpkg
+        # fetches (I/O bound) rather than compiles.
         printf '%s\n' \
           'ACCEPT_KEYWORDS="amd64"' \
           'FETCHCOMMAND="/usr/bin/wget -nv -t 3 -T 120 --passive-ftp -U \"Portage (Gentoo, gentoo.org) distfile-fetch\" -O \"\${DISTDIR}/\${FILE}\" \"\${URI}\""' \
