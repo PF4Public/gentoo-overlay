@@ -86,9 +86,14 @@ src_prepare() {
 	# main additionally gained a verifyPackagedPluginTypings call beside the
 	# plugin-resources check 0001 removes; strip it first so the hunk context
 	# matches on both trees (a no-op where the line is absent).
+	# r7 re-derives the beforePack hunk onto the current tree (upstream
+	# reformatted the assertNotDarkBuild block there, adding the out/cli dir);
+	# the remaining hunks are unchanged in substance. Only the live ebuild
+	# consumes the drift-fix revisions — the release ebuilds stay pinned to r2,
+	# whose context matches their tag tarballs.
 	sed -i '/^    verifyPackagedPluginTypings(resourcesDir)$/d' \
 		config/electron-builder.config.cjs || die
-	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r6.patch" || die
+	patch -p1 -i "${FILESDIR}/relax-ci-verification-hooks-r7.patch" || die
 
 	# The Wayland clipboard helper is only used on native Wayland. Without the
 	# flag, strip its extraResources entry so electron-builder does not fail on
