@@ -1025,9 +1025,11 @@ src_prepare() {
 		"${FILESDIR}/chromium-157-qr-code-generator-cxx-fallback.patch"
 		"${FILESDIR}/chromium-160-gn-fixes.patch"
 		"${FILESDIR}/chromium-157-bindgen-libclang-paths.patch"
-		# strips that patch's bindgen resource-dir pins from the crubit
-		# tool's clang args (its embedded clang would otherwise resolve
-		# <stddef.h> to the wrong version's and libc++'s cstddef errors)
+		# re-points that patch's resource-dir pin as a trailing -isystem
+		# for the crubit tool's clang args and drops its -I copy: the
+		# embedded clang never searches the -resource-dir location after
+		# -isystem dirs (libc++'s stddef.h #include_next then dies), and
+		# the -I shadows libc++'s stddef.h for cstddef's guard
 		"${FILESDIR}/crubit-strip-resource-dir.patch"
 		"${FILESDIR}/cr159-compiler.patch"
 		# CL 7980058 put the GTK 3 signatures of
