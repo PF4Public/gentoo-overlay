@@ -115,6 +115,29 @@ src_prepare() {
 	# nothing is scheduled (the same state as the !app.isPackaged / dev early-return).
 	patch -p1 -i "${FILESDIR}/disable-in-app-auto-update.patch" || die
 
+	# The star-nag service pops a "star Orca on GitHub" card once the agent-spawn
+	# threshold is crossed (re-asking after a 3-day cooldown on each dismissal) and
+	# spends a one-time "agent value moment" ask after clean runs, both gated by a
+	# GitHub starred check. The Settings → General "Star" action and the
+	# landing-screen star button are the quiet mentions that remain, so make the
+	# popups inert: start() no longer subscribes to agent spawns (no threshold nag,
+	# no per-spawn starred check), prepareAgentValueMoment() reports skipped, and
+	# broadcastShow() — the funnel every display path lands in — never shows, so no
+	# star-nag:show event is ever sent (the forceShow IPC included). The star
+	# buttons' star-nag:complete IPC keeps working.
+	patch -p1 -i "${FILESDIR}/disable-star-nag.patch" || die
+
+	# Upstream defaults fresh desktop installs to telemetry opted-in (the cohort
+	# migration stamps optedIn: true when the profile file did not exist before;
+	# upgraded profiles fail closed to a pending banner instead). Flip the
+	# fresh-install cohort default to false so a new profile shares nothing until
+	# the user opts in via Settings → Privacy. Stored choices are untouched, and
+	# orcad/server profiles already leave the flag unset. A code patch (rather
+	# than an ORCA_TELEMETRY_DISABLED=1 launcher env var) so an upstream
+	# restructuring of the migration fails the build loudly instead of silently
+	# re-enabling sharing.
+	patch -p1 -i "${FILESDIR}/disable-telemetry-by-default.patch" || die
+
 	# On slow disks (spinning root), a 700+ MB model cold-loads in minutes, far
 	# beyond the 60 s start timeout that fails the dictation while the worker
 	# would have finished loading anyway. Give the start timeout a 5-minute

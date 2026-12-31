@@ -1,0 +1,16 @@
+--- a/src/main/persistence/loading-store/profile-loading/loaded-cohort-migrations.ts
++++ b/src/main/persistence/loading-store/profile-loading/loaded-cohort-migrations.ts
+@@ -350,7 +350,12 @@
+           ...existing,
+           existedBeforeTelemetryRelease: resolvedExistedBefore,
+           // Preserve explicit true, false and null; only absence uses the cohort default.
+-          ...(savedChoice || leaveUnset ? {} : { optedIn: resolvedExistedBefore ? null : true }),
++          // Gentoo: upstream defaults fresh desktop installs to opted-in; flip the
++          // cohort default so a new profile shares nothing until the user opts in
++          // via Settings → Privacy. Stored choices (true/false/null) are untouched —
++          // this only replaces the implicit fresh-install default, and orcad/server
++          // profiles already leave it unset (leaveUsageSharingUnset).
++          ...(savedChoice || leaveUnset ? {} : { optedIn: resolvedExistedBefore ? null : false }),
+           installId: validId ? installId : randomUUID(),
+           onboardingAgentSurfaceCohort: validId
+             ? inherited

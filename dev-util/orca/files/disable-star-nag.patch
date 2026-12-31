@@ -1,0 +1,37 @@
+--- a/src/main/star-nag/service.ts
++++ b/src/main/star-nag/service.ts
+@@ -66,6 +66,11 @@
+   }
+ 
+   start(): void {
++    // Gentoo: the star-nag popups are disabled — the Settings "Star" action and
++    // the landing-screen star button are the only star prompts. Do not subscribe
++    // to agent spawns, so the threshold-driven nag — and the GitHub starred
++    // check it fires on every spawn — never runs.
++    return
+     ensureStarNagBaseline(this.store, this.stats)
+     this.disposeStatsListener = this.stats.onAgentStarted((total) => {
+       this.handleAgentSpawned(total)
+@@ -172,6 +177,11 @@
+   }
+ 
+   private broadcastShow(source: StarNagPromptSource, mode: StarNagPromptMode): boolean {
++    // Gentoo: never show a star-nag prompt — this is the funnel every display
++    // path lands in (threshold, agent value moment, forceShow). Report "not
++    // shown" so callers treat the nag as declined; no star-nag:show event is
++    // ever sent to the renderer.
++    return false
+     if (!this.windows.show(mode)) {
+       this.promptVisible = false
+       this.promptSession = null
+@@ -207,6 +217,10 @@
+     senderId: number,
+     count: number
+   ): Promise<AgentValueMomentPreparation> {
++    // Gentoo: the one-time "agent value moment" ask is part of the disabled
++    // star-nag popups. Report skipped so the renderer's run observers stand
++    // down without a GitHub starred check.
++    return { status: 'skipped' }
+     if (!Number.isSafeInteger(count) || count < 1) {
+       return { status: 'skipped' }
+     }
