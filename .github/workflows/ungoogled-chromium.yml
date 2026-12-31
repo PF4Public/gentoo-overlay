@@ -867,7 +867,7 @@ jobs:
               xargs -0 grep -h '^\+\+\+ b/'; } |
             sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-overlay.txt
           EB="www-client/ungoogled-chromium/ungoogled-chromium-${{ needs.resolve.outputs.pv }}.ebuild"
-          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ')
+          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ' || true)
           docker exec -e SHAS="$SHAS" gentoo bash -c '
             set -uo pipefail
             D=$(portageq distdir / 2>/dev/null)

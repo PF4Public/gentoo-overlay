@@ -857,9 +857,9 @@ jobs:
             find dev-util/electron/files -name '*.patch' -print0 | xargs -0 grep -h '^\+\+\+ b/'; } |
             sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-overlay.txt
           EB="dev-util/electron/electron-${{ needs.resolve.outputs.pv }}.ebuild"
-          PATCH_V=$(grep -m1 '^PATCH_V=' "$EB" | cut -d'"' -f2)
-          COPIUM=$(grep -oE 'copium/[A-Za-z0-9._-]+\.patch' "$EB" | sort -u)
-          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ')
+          PATCH_V=$(grep -m1 '^PATCH_V=' "$EB" | cut -d'"' -f2 || true)
+          COPIUM=$(grep -oE 'copium/[A-Za-z0-9._-]+\.patch' "$EB" | sort -u || true)
+          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ' || true)
           docker exec -e PATCH_V="$PATCH_V" -e COPIUM="$COPIUM" -e SHAS="$SHAS" gentoo bash -c '
             set -uo pipefail
             D=$(portageq distdir / 2>/dev/null)

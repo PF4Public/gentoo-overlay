@@ -860,8 +860,8 @@ jobs:
             find www-client/cromite/files -name '*.patch' -print0 | xargs -0 grep -h '^\+\+\+ b/'; } |
             sed -e 's|^--- a/||' -e 's|^+++ b/||' | grep '\.cc$' | sort -u > touched-overlay.txt
           EB="www-client/cromite/cromite-${{ needs.resolve.outputs.pv }}.ebuild"
-          PATCH_V=$(grep -m1 '^PATCH_V=' "$EB" | cut -d'"' -f2)
-          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ')
+          PATCH_V=$(grep -m1 '^PATCH_V=' "$EB" | cut -d'"' -f2 || true)
+          SHAS=$(grep -E '^[[:space:]]*\["-?[0-9a-f]{40}"\]=' "$EB" | grep -oE '[0-9a-f]{40}' | tr '\n' ' ' || true)
           docker exec -e PATCH_V="$PATCH_V" -e SHAS="$SHAS" gentoo bash -c '
             set -uo pipefail
             D=$(portageq distdir / 2>/dev/null)
