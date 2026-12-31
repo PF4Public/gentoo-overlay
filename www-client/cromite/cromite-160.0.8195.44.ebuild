@@ -156,7 +156,90 @@ SRC_URI="
 # https://commondatastorage.googleapis.com/chromium-browser-official/chromium-${PV/_*}-lite.tar.xz
 
 # https://gitweb.gentoo.org/proj/chromium-tools.git/tree/get-chromium-licences.py @ 145.0.7632.76
+LICENSE="Apache-2.0 Apache-2.0-with-LLVM-exceptions BSD BSD-2 Base64 Boost-1.0 CC-BY-3.0 CC-BY-4.0 Clear-BSD FFT2D FTL"
+LICENSE+=" IJG ISC LGPL-2 LGPL-2.1 MIT MPL-1.1 MPL-2.0 Ms-PL PSF-2 SGI-B-2.0 SSLeay SunSoft Unicode-3.0"
+LICENSE+=" Unicode-DFS-2015 Unlicense UoI-NCSA ZLIB libtiff openssl"
+LICENSE+=" GPL-3"
 
+SLOT="beta"
+# KEYWORDS="~amd64 ~arm64 ~ppc64 ~x86"
+
+IUSE_SYSTEM_LIBS="abseil-cpp av1 brotli crc32c double-conversion ffmpeg +harfbuzz icu jsoncpp +libusb libvpx +openh264 openjpeg re2 snappy woff2 +zstd"
+IUSE="+X bindist bluetooth bundled-toolchain cfi convert-dict cups custom-cflags debug ffmpeg-chromium enable-driver gtk4 hangouts headless kerberos +libcxx nvidia +official optimize-thinlto optimize-webui override-data-dir pax-kernel pgo"
+IUSE+=" +proprietary-codecs pulseaudio qt6 screencast selinux test thinlto gclient vaapi wayland widevine cpu_flags_ppc_vsx3"
+RESTRICT="
+	!bindist? ( bindist )
+	!test? ( test )
+	arm64? ( test )
+	!system-ffmpeg? ( proprietary-codecs? ( bindist ) )
+	!system-openh264? ( bindist )
+"
+
+REQUIRED_USE="
+	!headless? ( || ( X wayland ) )
+	screencast? ( wayland )
+	ffmpeg-chromium? ( bindist proprietary-codecs )
+	optimize-thinlto? ( thinlto )
+	cfi? ( thinlto )
+	x86? ( !thinlto !widevine )
+	debug? ( !official )
+	vaapi? ( !system-av1 !system-libvpx )
+"
+PROPERTIES+=" gclient? ( live )"
+
+CHROMIUM_TARBALL_FILE="chromium-${PV/_*}-${CHROMIUM_TARBALL}.tar.xz"
+if [[ ${CHROMIUM_TARBALL} == "linux" ]]; then
+	CHROMIUM_TARBALL_URI="https://github.com/chromium-linux-tarballs/chromium-tarballs/releases/download/${PV/_*}/${CHROMIUM_TARBALL_FILE}"
+else
+	CHROMIUM_TARBALL_URI="https://commondatastorage.googleapis.com/chromium-browser-official/${CHROMIUM_TARBALL_FILE}"
+fi
+SRC_URI+="!gclient? ( ${CHROMIUM_TARBALL_URI} )
+"
+
+if [ ! -z "${CROMITE_PR_COMMITS[*]}" ]; then
+	for i in "${CROMITE_PR_COMMITS[@]}"; do
+		SRC_URI+="https://github.com/uazo/${PN}/commit/$i.patch?full_index=true -> ${PN}-$i.patch
+		"
+	done
+fi
+
+if [ ! -z "${CHROMIUM_COMMITS[*]}" ]; then
+	# for i in "${CHROMIUM_COMMITS[@]}"; do
+	for i in "${!CHROMIUM_COMMITS[@]}"; do
+		if [[ ${CHROMIUM_COMMITS[$i]} =~ webrtc ]]; then
+		#TODO: is it safe to use this mirror?
+		SRC_URI+="https://github.com/webrtc-mirror/webrtc/commit/${i/-}.patch?full_index=true -> webrtc-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ angle ]]; then
+		SRC_URI+="https://github.com/google/angle/commit/${i/-}.patch?full_index=true -> angle-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ quiche ]]; then
+		SRC_URI+="https://github.com/google/quiche/commit/${i/-}.patch?full_index=true -> quiche-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ dawn ]]; then
+		SRC_URI+="https://github.com/google/dawn/commit/${i/-}.patch?full_index=true -> dawn-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ perfetto ]]; then
+		SRC_URI+="https://github.com/google/perfetto/commit/${i/-}.patch?full_index=true -> perfetto-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ ink ]]; then
+		SRC_URI+="https://github.com/google/ink/commit/${i/-}.patch?full_index=true -> ink-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ vulkan-utility-libraries ]]; then
+		SRC_URI+="https://github.com/KhronosGroup/Vulkan-Utility-Libraries/commit/${i/-}.patch?full_index=true -> vulkan-utility-libraries-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ ruy ]]; then
+		SRC_URI+="https://github.com/google/ruy/commit/${i/-}.patch?full_index=true -> ruy-${i/-}.patch
+		"
+		elif [[ ${CHROMIUM_COMMITS[$i]} =~ devtools-frontend ]]; then
+		SRC_URI+="https://github.com/ChromeDevTools/devtools-frontend/commit/${i/-}.patch?full_index=true -> devtools-frontend-${i/-}.patch
+		"
+		else
+		SRC_URI+="https://github.com/chromium/chromium/commit/${i/-}.patch?full_index=true -> chromium-${i/-}.patch
+		"
+		fi
+	done
+fi
 # Cargo closure of the crubit cc_bindings_from_rs tool (crubit's Cargo.lock),
 # vendored at build time for the offline cargo build.
 CRATES=(
@@ -276,92 +359,6 @@ for i in "${CRATES[@]}"; do
 done
 SRC_URI+=")
 "
-
-CHROMIUM_TARBALL_FILE="chromium-${PV/_*}-${CHROMIUM_TARBALL}.tar.xz"
-if [[ ${CHROMIUM_TARBALL} == "linux" ]]; then
-	CHROMIUM_TARBALL_URI="https://github.com/chromium-linux-tarballs/chromium-tarballs/releases/download/${PV/_*}/${CHROMIUM_TARBALL_FILE}"
-else
-	CHROMIUM_TARBALL_URI="https://commondatastorage.googleapis.com/chromium-browser-official/${CHROMIUM_TARBALL_FILE}"
-fi
-SRC_URI+="!gclient? ( ${CHROMIUM_TARBALL_URI} )
-"
-
-LICENSE="Apache-2.0 Apache-2.0-with-LLVM-exceptions BSD BSD-2 Base64 Boost-1.0 CC-BY-3.0 CC-BY-4.0 Clear-BSD FFT2D FTL"
-LICENSE+=" IJG ISC LGPL-2 LGPL-2.1 MIT MPL-1.1 MPL-2.0 Ms-PL PSF-2 SGI-B-2.0 SSLeay SunSoft Unicode-3.0"
-LICENSE+=" Unicode-DFS-2015 Unlicense UoI-NCSA ZLIB libtiff openssl"
-LICENSE+=" GPL-3"
-
-SLOT="beta"
-# KEYWORDS="~amd64 ~arm64 ~ppc64 ~x86"
-
-IUSE_SYSTEM_LIBS="abseil-cpp av1 brotli crc32c double-conversion ffmpeg +harfbuzz icu jsoncpp +libusb libvpx +openh264 openjpeg re2 snappy woff2 +zstd"
-IUSE="+X bindist bluetooth bundled-toolchain cfi convert-dict cups custom-cflags debug ffmpeg-chromium enable-driver gtk4 hangouts headless kerberos +libcxx nvidia +official optimize-thinlto optimize-webui override-data-dir pax-kernel pgo"
-IUSE+=" +proprietary-codecs pulseaudio qt6 screencast selinux test thinlto gclient vaapi wayland widevine cpu_flags_ppc_vsx3"
-RESTRICT="
-	!bindist? ( bindist )
-	!test? ( test )
-	arm64? ( test )
-	!system-ffmpeg? ( proprietary-codecs? ( bindist ) )
-	!system-openh264? ( bindist )
-"
-
-REQUIRED_USE="
-	!headless? ( || ( X wayland ) )
-	screencast? ( wayland )
-	ffmpeg-chromium? ( bindist proprietary-codecs )
-	optimize-thinlto? ( thinlto )
-	cfi? ( thinlto )
-	x86? ( !thinlto !widevine )
-	debug? ( !official )
-	vaapi? ( !system-av1 !system-libvpx )
-"
-
-PROPERTIES+=" gclient? ( live )"
-
-if [ ! -z "${CROMITE_PR_COMMITS[*]}" ]; then
-	for i in "${CROMITE_PR_COMMITS[@]}"; do
-		SRC_URI+="https://github.com/uazo/${PN}/commit/$i.patch?full_index=true -> ${PN}-$i.patch
-		"
-	done
-fi
-
-if [ ! -z "${CHROMIUM_COMMITS[*]}" ]; then
-	# for i in "${CHROMIUM_COMMITS[@]}"; do
-	for i in "${!CHROMIUM_COMMITS[@]}"; do
-		if [[ ${CHROMIUM_COMMITS[$i]} =~ webrtc ]]; then
-		#TODO: is it safe to use this mirror?
-		SRC_URI+="https://github.com/webrtc-mirror/webrtc/commit/${i/-}.patch?full_index=true -> webrtc-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ angle ]]; then
-		SRC_URI+="https://github.com/google/angle/commit/${i/-}.patch?full_index=true -> angle-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ quiche ]]; then
-		SRC_URI+="https://github.com/google/quiche/commit/${i/-}.patch?full_index=true -> quiche-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ dawn ]]; then
-		SRC_URI+="https://github.com/google/dawn/commit/${i/-}.patch?full_index=true -> dawn-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ perfetto ]]; then
-		SRC_URI+="https://github.com/google/perfetto/commit/${i/-}.patch?full_index=true -> perfetto-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ ink ]]; then
-		SRC_URI+="https://github.com/google/ink/commit/${i/-}.patch?full_index=true -> ink-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ vulkan-utility-libraries ]]; then
-		SRC_URI+="https://github.com/KhronosGroup/Vulkan-Utility-Libraries/commit/${i/-}.patch?full_index=true -> vulkan-utility-libraries-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ ruy ]]; then
-		SRC_URI+="https://github.com/google/ruy/commit/${i/-}.patch?full_index=true -> ruy-${i/-}.patch
-		"
-		elif [[ ${CHROMIUM_COMMITS[$i]} =~ devtools-frontend ]]; then
-		SRC_URI+="https://github.com/ChromeDevTools/devtools-frontend/commit/${i/-}.patch?full_index=true -> devtools-frontend-${i/-}.patch
-		"
-		else
-		SRC_URI+="https://github.com/chromium/chromium/commit/${i/-}.patch?full_index=true -> chromium-${i/-}.patch
-		"
-		fi
-	done
-fi
 
 for i in ${IUSE_SYSTEM_LIBS}; do
 	[[ $i =~ ^(\+)?(.*)$ ]]
@@ -793,16 +790,6 @@ src_unpack() {
 
 	# We need to manually unpack this since M126 else we'd unpack one toolchain over the other.
 	# Since we're doing that anyway let's unpack to sensible locations to make symlink creation easier.
-	# Toolchain-agnostic: the bundled toolchain needs these too, so hoist them
-	# out of the system-only split below. cr146 guards cxx-bridge against an empty
-	# rustc --print cfg (parsed_rustc_args.cfg is None; the bundled build hit this).
-	# cr151 makes dawn's Tint generate_sources use the system Go (dev-lang/go BDEPEND +
-	# tint_use_system_go=true in the common myconf_gn below) because the lite tarball
-	# does not carry dawn's bundled CIPD Go.
-	PATCHES+=(
-		"${FILESDIR}/chromium-patches/toolchain/cr146-empty-parsed_rustc_args.patch"
-		"${FILESDIR}/chromium-patches/toolchain/cr151-dawn-system-go.patch"
-	)
 	if use bundled-toolchain; then
 		einfo "Unpacking bundled Clang ..."
 		mkdir -p "${WORKDIR}"/clang || die "Failed to create clang directory"
@@ -1048,6 +1035,17 @@ src_prepare() {
 		third_party/test_fonts/fontconfig/generate_fontconfig_caches.cc || \
 			die "Failed to set fontconfig cache magic in generate_fontconfig_caches.cc"
 
+	# Toolchain-agnostic: the bundled toolchain needs these too, so hoist them
+	# out of the system-only split below. cr146 guards cxx-bridge against an empty
+	# rustc --print cfg (parsed_rustc_args.cfg is None; the bundled build hit this).
+	# cr151 makes dawn's Tint generate_sources use the system Go (dev-lang/go BDEPEND +
+	# tint_use_system_go=true in the common myconf_gn below) because the lite tarball
+	# does not carry dawn's bundled CIPD Go.
+	PATCHES+=(
+		"${FILESDIR}/chromium-patches/toolchain/cr146-empty-parsed_rustc_args.patch"
+		"${FILESDIR}/chromium-patches/toolchain/cr151-dawn-system-go.patch"
+	)
+
 	if use bundled-toolchain; then
 		# We need to symlink the toolchain into the expected location
 		einfo "Symlinking Clang toolchain to expected location ..."
@@ -1099,9 +1097,6 @@ src_prepare() {
 		fi
 		if use ppc64; then
 			PATCHES+=( "${FILESDIR}/chromium-patches/ppc64le/" )
-		fi
-		if use !bundled-toolchain; then
-			PATCHES+=( "${FILESDIR}/copium/cr143-libsync-__BEGIN_DECLS.patch" )
 		fi
 		shopt -u nullglob
 
