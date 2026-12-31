@@ -25,7 +25,7 @@ if [[ ${PV} = *9999* ]]; then
 	EGIT_REPO_URI="${REPO}.git"
 	DOWNLOAD=""
 else
-	KEYWORDS="~amd64 ~arm64"
+	KEYWORDS="amd64 ~arm64"
 	DOWNLOAD="${REPO}/archive/"
 	DOWNLOAD+="v${PV}.tar.gz -> ${P}.tar.gz"
 fi
