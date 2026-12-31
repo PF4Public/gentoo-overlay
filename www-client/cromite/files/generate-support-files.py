@@ -89,8 +89,14 @@ def main():
     )
 
     # Generate AppData (AppStream)
+    # Upstream renamed the template to metainfo.xml.template in chromium 160
+    # (contents identical apart from a dropped <translation/> element); pick
+    # whichever exists so trees from both sides of the rename work.
+    appdata_template = Path("chrome/installer/linux/common/appdata.xml.template")
+    if not appdata_template.exists():
+        appdata_template = Path("chrome/installer/linux/common/metainfo.xml.template")
     installer.process_template(
-        Path("chrome/installer/linux/common/appdata.xml.template"),
+        appdata_template,
         Path(f"out/Release/cromite-browser{channel_suffix}.appdata.xml"),
         context,
     )
