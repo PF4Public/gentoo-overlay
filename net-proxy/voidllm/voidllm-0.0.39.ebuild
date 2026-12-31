@@ -55,16 +55,6 @@ src_unpack() {
 	fi
 }
 
-src_prepare() {
-	default
-
-	# The background update checker polls the upstream GitHub releases feed
-	# (after a 5-minute delay, then every 24h) and surfaces a "new version
-	# available" notice in the admin UI. Drop it; the app is kept current
-	# through the distro.
-	eapply "${FILESDIR}/disable-update-check.patch"
-}
-
 src_compile() {
 	# Build the embedded web UI first (ui/embed.go uses go:embed dist)
 	cd "${S}/ui" || die

@@ -18,6 +18,13 @@ start_stop_daemon_args="--user voidllm --group voidllm \
 # VOIDLLM_ENCRYPTION_KEY, ...); the config file interpolates ${VAR}.
 [ -f /etc/voidllm/env ] && . /etc/voidllm/env
 
+# The background GitHub release check behind the admin UI's "new version
+# available" notice is on by default upstream; updates come from the package
+# manager, so default it off. Set VOIDLLM_SETTINGS_UPDATE_CHECK=true in
+# /etc/voidllm/env or /etc/conf.d/voidllm (or settings.update_check: true in
+# the yaml, which takes precedence) to re-enable.
+export VOIDLLM_SETTINGS_UPDATE_CHECK=${VOIDLLM_SETTINGS_UPDATE_CHECK:-false}
+
 depend() {
 	need net
 }
