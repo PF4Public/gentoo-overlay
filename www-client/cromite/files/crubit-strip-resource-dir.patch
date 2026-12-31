@@ -1,39 +1,49 @@
 --- a/build/rust/gni_impl/rust_api_from_cpp_wrapper.py
 +++ b/build/rust/gni_impl/rust_api_from_cpp_wrapper.py
-@@ -54,6 +54,37 @@
+@@ -54,6 +54,47 @@
      generator_args = args.args[:clang_split_index]
      clang_args = filter_clang_args(args.args[clang_split_index + 1 :])
  
-+    # Gentoo adaptation: the ebuild points bindgen at the system clang's
-+    # resource dir (bindgen_clang_resource_dir / bindgen_extra_clang_args,
-+    # wired into the shared libclang args by the bindgen-libclang-paths
-+    # patch), and those pins reach this tool too.  rs_bindings_from_cc
-+    # carries its own embedded clang: a resource dir or -I from a different
-+    # clang version shadows libc++'s stddef.h and the parse dies with
-+    # "<cstddef> tried including <stddef.h> but didn't find libc++'s
-+    # <stddef.h> header".  Drop clang-resource-dir pins here; the embedded
-+    # clang then resolves the C++ standard headers through the -isystem
-+    # libc++ dirs and the rest through the system headers.
-+    def _is_resource_path(p):
-+        return 'lib/clang/' in p
-+
-+    _stripped = []
++    # Gentoo adaptation: the ebuild points the shared libclang args at the
++    # system clang's resource dir (bindgen_clang_resource_dir /
++    # bindgen_extra_clang_args, wired in by the bindgen-libclang-paths
++    # patch).  The -I copy of that pin is searched before every -isystem,
++    # so <stddef.h> resolves to the system clang's resource copy and
++    # libc++'s <cstddef> guard - which requires libc++'s own <stddef.h> -
++    # fires.  Drop both pin forms, then re-add the resource dir as a
++    # TRAILING -isystem: clang does not search the -resource-dir location
++    # after -isystem dirs for #include_next, and libc++'s stddef.h ends
++    # with "#include_next <stddef.h>" (line 39) - with nothing after the
++    # libc++ dirs that provides stddef.h (Gentoo keeps it in gcc's private
++    # include dir, not /usr/include; the embedded clang does no
++    # gcc-installation detection) the chain dies with "file not found".
++    # As a trailing -isystem it lands the chain (verified with clang -E
++    # on a synthetic guard + #include_next pair and on the real arg list).
++    _out = []
 +    _i = 0
++    _res_dir = None
 +    while _i < len(clang_args):
 +        _a = clang_args[_i]
-+        if _a in ('-resource-dir', '-I') and _i + 1 < len(clang_args) \
-+                and _is_resource_path(clang_args[_i + 1]):
++        if _a == '-resource-dir' and _i + 1 < len(clang_args):
++            _res_dir = clang_args[_i + 1]
 +            _i += 2
 +            continue
-+        if _a.startswith('-I') and len(_a) > 2 and _is_resource_path(_a[2:]):
++        if _a.startswith('-resource-dir') and len(_a) > len('-resource-dir'):
++            _res_dir = _a[len('-resource-dir'):]
 +            _i += 1
 +            continue
-+        if _a.startswith('-resource-dir=') and _is_resource_path(_a.partition('=')[2]):
++        if _a == '-I' and _i + 1 < len(clang_args) and 'lib/clang/' in clang_args[_i + 1]:
++            _i += 2
++            continue
++        if _a.startswith('-I') and len(_a) > 2 and 'lib/clang/' in _a[2:]:
 +            _i += 1
 +            continue
-+        _stripped.append(_a)
++        _out.append(_a)
 +        _i += 1
-+    clang_args = _stripped
++    if _res_dir is not None:
++        _out.append('-isystem')
++        _out.append(_res_dir)
++    clang_args = _out
 +
      if 'CRUBIT_DEBUG' in os.environ:
          generator_args.append(

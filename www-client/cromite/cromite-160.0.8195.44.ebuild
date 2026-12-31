@@ -41,7 +41,7 @@ CHROMIUM_LANGS="af am ar as az be bg bn bs ca cs cy da de el en-GB es es-419 et 
 	nb ne nl or pa pl pt-BR pt-PT ro ru si sk sl sq sr sr-Latn sv sw ta te th tr uk ur uz
 	vi zh-CN zh-HK zh-TW zu"
 
-CROMITE_COMMIT_ID="6644c01502b830c1a990b38e2f465fabc70b18bd"
+CROMITE_COMMIT_ID="b93e2d409464f0f292d449ef11aed16f0b3e0c78"
 # CROMITE_PR_COMMITS=(
 # 	8a749421011cf10f461bdd5619a0bfda6a4ae0f7
 # )
@@ -995,9 +995,11 @@ src_prepare() {
 		"${FILESDIR}/chromium-157-qr-code-generator-cxx-fallback.patch"
 		"${FILESDIR}/chromium-160-gn-fixes.patch"
 		"${FILESDIR}/chromium-157-bindgen-libclang-paths.patch"
-		# strips that patch's bindgen resource-dir pins from the crubit
-		# tool's clang args (its embedded clang would otherwise resolve
-		# <stddef.h> to the wrong version's and libc++'s cstddef errors)
+		# re-points that patch's resource-dir pin as a trailing -isystem
+		# for the crubit tool's clang args and drops its -I copy: the
+		# embedded clang never searches the -resource-dir location after
+		# -isystem dirs (libc++'s stddef.h #include_next then dies), and
+		# the -I shadows libc++'s stddef.h for cstddef's guard
 		"${FILESDIR}/crubit-strip-resource-dir.patch"
 		"${FILESDIR}/cr159-compiler.patch"
 		# CL 7980058 put the GTK 3 signatures of
