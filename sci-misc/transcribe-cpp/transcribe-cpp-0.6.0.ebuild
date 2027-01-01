@@ -15,7 +15,7 @@ if [[ ${PV} = *9999* ]]; then
 	EGIT_REPO_URI="${REPO}.git"
 else
 	SRC_URI="${REPO}/archive/refs/tags/v${PV}.tar.gz -> ${P}.tar.gz"
-	KEYWORDS="~amd64 ~arm64" 
+	KEYWORDS="amd64 ~arm64" 
 	# the tarball extracts to transcribe.cpp-${PV}, not ${P}
 	S="${WORKDIR}/transcribe.cpp-${PV}"
 fi
