@@ -153,9 +153,14 @@ jobs:
           while IFS= read -r atom; do
             [[ -n "$atom" ]] || continue
             echo "building: $atom"
+            # the binhost carries webkit-gtk but with a USE set that does not
+            # match the desktop profile's, so emerge ignores the binpkg and
+            # compiles webkit-gtk from source (~5.6h, past the 360-min cap);
+            # --binpkg-respect-use=n uses it anyway (implies --autounmask-use=n)
             docker exec gentoo \
               emerge --getbinpkg --buildpkg-exclude "$atom" \
-              --autounmask --autounmask-write --autounmask-continue -v1 \
+              --autounmask --autounmask-write --autounmask-continue \
+              --binpkg-respect-use=n -v1 \
               "$atom" 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
             if [[ $rc -ne 0 ]]; then
               echo "build failed for $atom (rc=${rc})" >&2
