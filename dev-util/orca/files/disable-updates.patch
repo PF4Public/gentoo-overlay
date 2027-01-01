@@ -1,0 +1,185 @@
+--- a/src/main/updater/lifecycle/updater-settings.ts
++++ b/src/main/updater/lifecycle/updater-settings.ts
+@@ -103,7 +103,10 @@
+     }
+     const localMode =
+       this.source.getAutomaticUpdateMode?.() ??
+-      (this.source.getAutomaticUpdates?.() === false ? 'notify' : 'auto')
++      // Gentoo: updates are managed by portage; the in-app updater is disabled
++      // by this patch's setupAutoUpdater() no-op, so an unset mode resolves to
++      // 'off' instead of the upstream 'auto' default.
++      'off'
+     if (
+       localMode === 'off' &&
+       (team?.forceUpdates === true || requiredMinimumVersion(team, currentVersion) !== undefined)
+--- a/src/main/updater/lifecycle/updater-setup.ts
++++ b/src/main/updater/lifecycle/updater-setup.ts
+@@ -228,9 +228,13 @@
+       })
+     }
+ 
+-    if (!app.isPackaged) {
+-      return
+-    }
++    // Gentoo: the in-app auto-updater is disabled. Orca is installed and
++    // upgraded via portage, and on an unpacked (non-AppImage) install the
++    // updater classifies the package type as "unusable" — it can only poll
++    // the GitHub release feed and nag, never install. Return unconditionally
++    // (the same state as !app.isPackaged / dev) so no feed URL is set and no
++    // background check, resume/focus check, or update nudge is scheduled.
++    return
+ 
+     const autoUpdater = feed.autoUpdater()
+     configureMacShipItScheduling()
+--- a/src/renderer/src/components/settings/agents/AgentsPane.tsx
++++ b/src/renderer/src/components/settings/agents/AgentsPane.tsx
+@@ -385,6 +385,15 @@
+   const webVeto = useAppStoreKey('orcaProfileAuthStatus', (orcaProfileAuthStatus) =>
+     managesUpdates(getOrcaCloudTeamCapabilities(orcaProfileAuthStatus)?.teamPolicy)
+   )
++  // Gentoo: agent-CLI updates are managed by portage or the user, never by
++  // Orca's scheduler; a profile that never chose a mode resolves to 'off'
++  // (resolveAgentCliUpdateMode) and the non-off options stay greyed until the
++  // user explicitly picks one.
++  const modeUnset = useAppStoreKey(
++    'settings',
++    (settings) =>
++      settings?.agentCliUpdateMode === undefined && settings?.checkAgentCliUpdates === undefined
++  )
+   const policy = fleet ? (consent?.policy ?? 'member') : webPolicy
+   const veto = fleet ? consent?.canAuto === false : webVeto
+   const locked = policy !== 'member'
+@@ -470,7 +479,11 @@
+                 locked ||
+                 saving ||
+                 (!!fleet && (!consent || fleet.saving)) ||
+-                (value === 'auto' && veto)
++                (value === 'auto' && veto) ||
++                // Gentoo: while the default (unset) state shows off, the
++                // non-off options stay greyed; an explicit choice keeps them
++                // live. (consent still loading shows 'remind' -> no grey.)
++                (modeUnset && mode === 'off' && value !== 'off')
+             }))}
+           />
+         }
+--- a/src/renderer/src/components/settings/updates/AutomaticUpdatesSetting.tsx
++++ b/src/renderer/src/components/settings/updates/AutomaticUpdatesSetting.tsx
+@@ -26,6 +26,14 @@
+ }: { appVersion?: string | null; forceVisible?: boolean } = {}): React.JSX.Element {
+   const t = useTranslate()
+   const mode = useAppStoreKey('settings', (settings) => resolveAutomaticUpdateMode(settings))
++  // Gentoo: updates are managed by portage and the in-app updater is disabled
++  // by this patch's setupAutoUpdater() no-op, so an unset mode resolves to
++  // 'off' and the Check/Install options stay greyed until the user picks one.
++  const modeUnset = useAppStoreKey(
++    'settings',
++    (settings) =>
++      settings?.automaticUpdateMode === undefined && settings?.automaticUpdates === undefined
++  )
+   const teamPolicy = useAppStoreKey(
+     'orcaProfileAuthStatus',
+     (orcaProfileAuthStatus) => getOrcaCloudTeamCapabilities(orcaProfileAuthStatus)?.teamPolicy
+@@ -86,7 +94,14 @@
+               options={AUTOMATIC_UPDATE_MODES.map((option) => ({
+                 value: option,
+                 label: getAutomaticUpdateModeLabel(option, t),
+-                disabled: !settingsLoaded || saving || (option === 'off' && teamMinimumRequired)
++                disabled:
++                  !settingsLoaded ||
++                  saving ||
++                  (option === 'off' && teamMinimumRequired) ||
++                  // Gentoo: while the default (unset) state shows off, the
++                  // non-off options stay greyed; an explicit choice keeps them
++                  // live.
++                  (modeUnset && effectiveMode === 'off' && option !== 'off')
+               }))}
+             />
+           )
+--- a/src/shared/updater/agent-cli-update-mode.ts
++++ b/src/shared/updater/agent-cli-update-mode.ts
+@@ -65,11 +65,12 @@
+ 
+ /** Auto-update applies only by default: the user has not chosen a mode, here or in an older build. */
+ export function isAgentCliAutoUpdateByDefault(settings?: AgentCliModeSettings | null): boolean {
+-  return (
+-    settings?.agentCliAutoUpdateDefault === 'on' &&
+-    settings.agentCliUpdateMode === undefined &&
+-    settings.checkAgentCliUpdates !== false
+-  )
++  // Gentoo: the default-on first-day mechanism is inert — agent CLIs are
++  // managed by portage or the user, and a profile that never chose a mode
++  // resolves to 'off' below. Never report the auto-by-default state, so the
++  // announcement card never fires.
++  void settings
++  return false
+ }
+ 
+ /** The unfinished first day of a new user who has not chosen a mode. */
+@@ -95,23 +96,14 @@
+   installedVersion: string,
+   now: number
+ ): AgentCliAutoUpdateDefault | undefined {
+-  if (
+-    settings.agentCliAutoUpdateDefault === 'on' ||
+-    settings.agentCliUpdateMode !== undefined ||
+-    settings.checkAgentCliUpdates === false
+-  ) {
+-    return undefined
+-  }
+-  const pending = pendingAgentCliAutoUpdateDefault(settings)
+-  const latestStart = now + AGENT_CLI_AUTO_UPDATE_FIRST_DAY_MS
+-  if (onboardingOpen) {
+-    return pending ? undefined : { installedVersion, startsAt: latestStart }
+-  }
+-  if (!pending || pending.installedVersion !== installedVersion || now >= pending.startsAt) {
+-    return 'on'
+-  }
+-  // A clock set back must not stretch the wait past a day.
+-  return pending.startsAt > latestStart ? { ...pending, startsAt: latestStart } : undefined
++  // Gentoo: never arm the first-day default-on timer (see
++  // isAgentCliAutoUpdateByDefault above) — agent CLIs are managed by portage
++  // or the user, and a profile that never chose a mode resolves to 'off'.
++  void settings
++  void onboardingOpen
++  void installedVersion
++  void now
++  return undefined
+ }
+ 
+ export function resolveAgentCliUpdateMode(
+@@ -124,9 +116,17 @@
+   if (settings?.agentCliUpdateMode === 'off' && settings.checkAgentCliUpdates !== true) {
+     return 'off'
+   }
+-  return settings?.agentCliUpdateMode === 'auto' || isAgentCliAutoUpdateByDefault(settings)
+-    ? 'auto'
+-    : 'remind'
++  if (settings?.agentCliUpdateMode === 'auto') {
++    return 'auto'
++  }
++  // Gentoo: a profile that never chose a mode starts off (the agent CLIs are
++  // managed by portage or the user); upstream would resolve it to 'remind'
++  // (or, after the first day, 'auto'). An explicit choice still resolves as
++  // upstream: 'remind' — or the legacy checkAgentCliUpdates switch the
++  // settings row writes when the user picks a non-off mode — grants reminders.
++  return settings?.agentCliUpdateMode === 'remind' || settings?.checkAgentCliUpdates === true
++    ? 'remind'
++    : 'off'
+ }
+ 
+ export function agentCliUpdateSettingsForMode(mode: AgentCliUpdateMode) {
+--- a/src/shared/updater/automatic-update-mode.ts
++++ b/src/shared/updater/automatic-update-mode.ts
+@@ -43,7 +43,11 @@
+ ): AutomaticUpdateMode {
+   const explicitMode = isAutomaticUpdateMode(mode) ? mode : null
+   if (!explicitMode) {
+-    return legacyAutomaticUpdates === false ? 'notify' : 'auto'
++    // Gentoo: updates are managed by portage and the in-app updater is
++    // disabled by this patch's setupAutoUpdater() no-op, so a profile that
++    // never chose a mode starts off instead of the upstream auto/notify
++    // default.
++    return 'off'
+   }
+   if (
+     typeof legacyAutomaticUpdates === 'boolean' &&

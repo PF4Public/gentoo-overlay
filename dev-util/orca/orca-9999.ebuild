@@ -112,13 +112,21 @@ src_prepare() {
 	# (electron-clipboard-api) that bridged the legacy surface onto the 44/45
 	# slots is no longer needed and is not applied.
 
-	# The in-app auto-updater (electron-updater) feeds from the GitHub releases
-	# and polls on an interval, on resume, and on window focus, then nags. On an
-	# unpacked (non-AppImage) install it classifies the package type as "unusable"
-	# and can never install, so it only adds feed phone-home and nags. Updates are
-	# managed by portage; make setupAutoUpdater() a no-op so no feed URL is set and
-	# nothing is scheduled (the same state as the !app.isPackaged / dev early-return).
-	patch -p1 -i "${FILESDIR}/disable-in-app-auto-update.patch" || die
+	# Disable the update machinery end to end. The in-app auto-updater
+	# (electron-updater) feeds from the GitHub releases and polls on an interval,
+	# on resume, and on window focus, then nags; on an unpacked (non-AppImage)
+	# install it classifies the package type as "unusable" and can never install,
+	# so it only adds feed phone-home and nags — make setupAutoUpdater() a no-op
+	# (the same state as the !app.isPackaged / dev early-return). The update
+	# settings then default to off as well: upstream defaults a fresh profile to
+	# auto (Orca itself) and remind-then-auto (the agent CLIs, the latter flipping
+	# itself on after a "first day" without any consent), while here updates are
+	# managed by portage or the user — a profile that never chose a mode resolves
+	# to 'off' (the shared resolvers), the first-day default-on timer and its
+	# announcement card go inert, and the two settings rows show Off selected with
+	# the other options greyed until the user explicitly picks one. Stored choices
+	# are untouched.
+	patch -p1 -i "${FILESDIR}/disable-updates.patch" || die
 
 	# The star-nag service pops a "star Orca on GitHub" card once the agent-spawn
 	# threshold is crossed (re-asking after a 3-day cooldown on each dismissal) and
