@@ -146,7 +146,6 @@ jobs:
         with:
           accept-keywords: |
             sci-ml/ggml *
-            */* ~amd64
 
       - name: Configure GPU archs
         if: steps.atoms.outputs.atoms != ''

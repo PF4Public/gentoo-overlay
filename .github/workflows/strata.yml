@@ -215,7 +215,6 @@ jobs:
         with:
           accept-keywords: |
             sci-misc/strata *
-            */* ~amd64
 
       - name: Configure GPU archs
         if: steps.atoms.outputs.atoms != ''
