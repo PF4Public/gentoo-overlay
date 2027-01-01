@@ -32,6 +32,15 @@ fi
 
 SRC_URI="${DOWNLOAD}"
 
+# The terminal crate's build.rs extracts the pinned archives it downloads —
+# above all the ~470 MB Zig toolchain tree, plus the Ghostty source tarball —
+# through tar under a 120 s hang-guard timeout; on I/O-contended machines that
+# guard kills the extraction mid-way (the build then dies in the terminal
+# crate's build script). Raise it to 15 min — still far short of a real hang.
+# Re-derive this patch as an -rN successor if the const line it touches moves
+# upstream. The default EAPI-8 src_prepare applies PATCHES (then eapply_user).
+PATCHES=( "${FILESDIR}/raise-tar-extract-timeout.patch" )
+
 IUSE="X wayland"
 
 # v2 rewrote the desktop app natively in Rust on the Rune framework

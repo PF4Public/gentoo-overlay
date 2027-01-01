@@ -1,0 +1,11 @@
+--- a/packages/desktop/crates/terminal/build.rs
++++ b/packages/desktop/crates/terminal/build.rs
+@@ -22,7 +22,7 @@
+ 
+ const ZIG_VERSION_TIMEOUT: Duration = Duration::from_secs(15);
+ const AROCC_FETCH_TIMEOUT: Duration = Duration::from_secs(600);
+-const TAR_EXTRACT_TIMEOUT: Duration = Duration::from_secs(120);
++const TAR_EXTRACT_TIMEOUT: Duration = Duration::from_secs(900);
+ const ZIG_BUILD_TIMEOUT: Duration = Duration::from_secs(600);
+ /// How often `zig build` runs when its package downloads fail (10, 20 and 30 s apart).
+ const ZIG_BUILD_ATTEMPTS: u64 = 4;
