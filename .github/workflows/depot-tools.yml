@@ -4,12 +4,12 @@ on:
     branches:
     - master
     paths:
-    - 'dev-util/depot-tools/*.ebuild'
-    - 'dev-util/depot-tools/files/**'
+    - 'dev-build/depot-tools/*.ebuild'
+    - 'dev-build/depot-tools/files/**'
   pull_request:
     paths:
-    - 'dev-util/depot-tools/*.ebuild'
-    - 'dev-util/depot-tools/files/**'
+    - 'dev-build/depot-tools/*.ebuild'
+    - 'dev-build/depot-tools/files/**'
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          echo "ebuilds=$(ls dev-util/depot-tools/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+          echo "ebuilds=$(ls dev-build/depot-tools/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
 
       - name: Setup
         id: setup
@@ -56,7 +56,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: dev-util/depot-tools
+          pkgdir: dev-build/depot-tools
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -74,7 +74,7 @@ jobs:
         uses: ./.github/actions/gentoo-setup
         with:
           accept-keywords: |
-            dev-util/depot-tools *
+            dev-build/depot-tools *
 
       - name: Build
         if: steps.atoms.outputs.atoms != ''

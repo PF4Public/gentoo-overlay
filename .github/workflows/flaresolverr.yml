@@ -4,12 +4,12 @@ on:
     branches:
     - master
     paths:
-    - 'www-apps/flaresolverr/*.ebuild'
-    - 'www-apps/flaresolverr/files/**'
+    - 'net-proxy/flaresolverr/*.ebuild'
+    - 'net-proxy/flaresolverr/files/**'
   pull_request:
     paths:
-    - 'www-apps/flaresolverr/*.ebuild'
-    - 'www-apps/flaresolverr/files/**'
+    - 'net-proxy/flaresolverr/*.ebuild'
+    - 'net-proxy/flaresolverr/files/**'
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          echo "ebuilds=$(ls www-apps/flaresolverr/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+          echo "ebuilds=$(ls net-proxy/flaresolverr/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
 
       - name: Setup
         id: setup
@@ -56,7 +56,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: www-apps/flaresolverr
+          pkgdir: net-proxy/flaresolverr
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -79,7 +79,7 @@ jobs:
           # by the Pre-install browser step so the dependency never resolves
           # to a source chromium build)
           accept-keywords: |
-            www-apps/flaresolverr *
+            net-proxy/flaresolverr *
             dev-python/func-timeout *
             acct-user/flaresolverr *
             acct-group/flaresolverr *

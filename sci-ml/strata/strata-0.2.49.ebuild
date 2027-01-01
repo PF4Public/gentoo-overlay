@@ -12,7 +12,7 @@ LLAMA_COMMIT="3cf03257f219afbe7334045ff7c6a06ac68c627d"
 # the commit the v${PV} tag points at; the desktop control staging needs it
 # (the tarball has no .git, so STRATA_COMMIT supplies it; the 9999 build
 # reads it from the .git instead)
-STRATA_TAG_COMMIT="4560d03793482ef367294cfbd86a4df8d5679e72"
+STRATA_TAG_COMMIT="3a78c82f1db91b6caccec3d5a8b0a4a284372aa0"
 
 ROCM_VERSION="7.2"
 
@@ -35,7 +35,7 @@ if [[ ${PV} = *9999* ]]; then
 	inherit git-r3
 	EGIT_REPO_URI="${REPO}.git"
 else
-	KEYWORDS="amd64"
+	KEYWORDS="~amd64"
 	SRC_URI="
 		${CARGO_CRATE_URIS}
 		${REPO}/archive/refs/tags/v${PV}.tar.gz -> ${P}.tar.gz
@@ -248,13 +248,13 @@ src_prepare() {
 	# or bit-cast); upstream main still carries the bug
 	if use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" \
 		"${S}/engine/src/prefill/wmma_gemm.cu"; then
-		eapply "${FILESDIR}/wmma-bf16-r2.patch"
+		eapply "${FILESDIR}/wmma-bf16-r4.patch"
 	fi
 
 	# the ebuild provides updates: disable both the tauri app updater (no
 	# endpoints) and the engine feed (no default URL, so the control's
 	# update check finds no feed)
-	eapply "${FILESDIR}/strata-disable-updater.patch"
+	eapply "${FILESDIR}/strata-disable-updater-r1.patch"
 
 	# the engine version for the component folder name and the manifest
 	ENGINE_PV=$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]*\([0-9][0-9.]*\).*/\1/p' \
@@ -291,6 +291,13 @@ src_configure() {
 		# puts /usr/include ahead of the C++ standard headers and breaks
 		# gcc-16's #include_next <math.h> (#544)
 		-DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON
+		# the packager's ELF audit (tools/packaging/elf_check.py) refuses a
+		# binary whose RUNPATH/RPATH is not $ORIGIN-based (the build
+		# machine's toolkit dir would not exist on the target PC); the
+		# imported toolkit libs are in the ldconfig cache, so build with
+		# the install rpath from the start
+		-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
+		-DCMAKE_INSTALL_RPATH='$ORIGIN'
 	)
 	# portable: the AVX2-baseline ggml-cpu instead of the build host's
 	# -march=native; strata's own kernels are per-file and CPU-dispatched
@@ -653,7 +660,7 @@ pkg_postinst() {
 	if ! use cuda && ! use hip; then
 		ewarn "No engine was built (enable the cuda or hip USE flag for an"
 		ewarn "NVIDIA / AMD GPU). The strata terminal is installed, but"
-		ewarn "'strata launch' needs an engine: re-emerge sci-misc/strata with"
+		ewarn "'strata launch' needs an engine: re-emerge sci-ml/strata with"
 		ewarn "[cuda] or [hip] to build one."
 	fi
 

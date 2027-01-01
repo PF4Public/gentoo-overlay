@@ -4,12 +4,12 @@ on:
     branches:
     - master
     paths:
-    - 'sci-misc/stable-diffusion-cpp/*.ebuild'
-    - 'sci-misc/stable-diffusion-cpp/files/**'
+    - 'sci-ml/stable-diffusion-cpp/*.ebuild'
+    - 'sci-ml/stable-diffusion-cpp/files/**'
   pull_request:
     paths:
-    - 'sci-misc/stable-diffusion-cpp/*.ebuild'
-    - 'sci-misc/stable-diffusion-cpp/files/**'
+    - 'sci-ml/stable-diffusion-cpp/*.ebuild'
+    - 'sci-ml/stable-diffusion-cpp/files/**'
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          echo "ebuilds=$(ls sci-misc/stable-diffusion-cpp/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+          echo "ebuilds=$(ls sci-ml/stable-diffusion-cpp/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
 
       - name: Setup
         id: setup
@@ -63,7 +63,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/stable-diffusion-cpp
+          pkgdir: sci-ml/stable-diffusion-cpp
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -80,7 +80,7 @@ jobs:
         if: steps.atoms.outputs.atoms != ''
         uses: ./.github/actions/gentoo-setup
         with:
-          accept-keywords: sci-misc/stable-diffusion-cpp *
+          accept-keywords: sci-ml/stable-diffusion-cpp *
 
       - name: Build ${{ matrix.use || 'default' }}
         if: steps.atoms.outputs.atoms != ''
@@ -92,7 +92,7 @@ jobs:
           # (patched) ggml, whose sources come from the second distfile
           # the matrix variant's USE combination (the default variant sets none)
           if [[ -n "${{ matrix.use }}" ]]; then
-            docker exec gentoo bash -c 'mkdir -p /etc/portage/package.use && echo "sci-misc/stable-diffusion-cpp ${{ matrix.use }}" > /etc/portage/package.use/stable-diffusion-cpp'
+            docker exec gentoo bash -c 'mkdir -p /etc/portage/package.use && echo "sci-ml/stable-diffusion-cpp ${{ matrix.use }}" > /etc/portage/package.use/stable-diffusion-cpp'
           fi
           rc=0
           while IFS= read -r atom; do
@@ -139,7 +139,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/stable-diffusion-cpp
+          pkgdir: sci-ml/stable-diffusion-cpp
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -157,7 +157,7 @@ jobs:
         uses: ./.github/actions/gentoo-setup
         with:
           accept-keywords: |
-            sci-misc/stable-diffusion-cpp *
+            sci-ml/stable-diffusion-cpp *
 
       - name: Configure GPU archs
         if: steps.atoms.outputs.atoms != ''

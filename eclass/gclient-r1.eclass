@@ -8,7 +8,7 @@
 # @BLURB: Eclass for fetching and unpacking gclient workspaces.
 # @DESCRIPTION:
 # Eclass to ease the maintenance of ebuilds which manage their sources
-# with gclient (from dev-util/depot-tools), the dependency manager used
+# with gclient (from dev-build/depot-tools), the dependency manager used
 # by projects such as Chromium.
 #
 # The behaviour mirrors git-r3.eclass: the git mirror cache that gclient
@@ -351,7 +351,7 @@ unset -f _gclient-r1_init _gclient-r1_die_usage
 # @USAGE:
 # @DESCRIPTION:
 # Generate the build dependencies of 'gclient sync' (git and
-# dev-util/depot-tools). Ebuilds add the result to their BDEPEND,
+# dev-build/depot-tools). Ebuilds add the result to their BDEPEND,
 # typically guarded by the flag that selects the gclient unpack:
 #
 # @CODE
@@ -363,7 +363,7 @@ unset -f _gclient-r1_init _gclient-r1_die_usage
 gclient_gen_dep() {
 	printf '%s\n' \
 		">=dev-vcs/git-2.46" \
-		"dev-util/depot-tools"
+		"dev-build/depot-tools"
 }
 
 # @FUNCTION: gclient-sync

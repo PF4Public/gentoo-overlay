@@ -4,12 +4,12 @@ on:
     branches:
     - master
     paths:
-    - 'sci-misc/strata/*.ebuild'
-    - 'sci-misc/strata/files/**'
+    - 'sci-ml/strata/*.ebuild'
+    - 'sci-ml/strata/files/**'
   pull_request:
     paths:
-    - 'sci-misc/strata/*.ebuild'
-    - 'sci-misc/strata/files/**'
+    - 'sci-ml/strata/*.ebuild'
+    - 'sci-ml/strata/files/**'
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          echo "ebuilds=$(ls sci-misc/strata/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+          echo "ebuilds=$(ls sci-ml/strata/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
 
       - name: Setup
         id: setup
@@ -56,7 +56,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/strata
+          pkgdir: sci-ml/strata
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -73,7 +73,7 @@ jobs:
         if: steps.atoms.outputs.atoms != ''
         uses: ./.github/actions/gentoo-setup
         with:
-          accept-keywords: sci-misc/strata *
+          accept-keywords: sci-ml/strata *
 
       # no cuda/hip job: the engine builds need a GPU toolkit, they are
       # for GPU systems
@@ -133,7 +133,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/strata
+          pkgdir: sci-ml/strata
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -151,7 +151,7 @@ jobs:
         uses: ./.github/actions/gentoo-setup
         with:
           accept-keywords: |
-            sci-misc/strata *
+            sci-ml/strata *
 
       - name: Configure GPU archs
         if: steps.atoms.outputs.atoms != ''
@@ -182,7 +182,7 @@ jobs:
         run: |
           set -uo pipefail
           docker exec gentoo bash -c \
-            "echo \"sci-misc/strata ${{ matrix.use }}\" > /etc/portage/package.use/strata"
+            "echo \"sci-ml/strata ${{ matrix.use }}\" > /etc/portage/package.use/strata"
           rc=0
           while IFS= read -r atom; do
             [[ -n "$atom" ]] || continue

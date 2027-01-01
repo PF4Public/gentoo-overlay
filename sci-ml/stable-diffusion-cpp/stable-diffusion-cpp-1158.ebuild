@@ -11,9 +11,9 @@ REPO="https://github.com/leejet/stable-diffusion.cpp"
 GGML_REPO="https://github.com/leejet/ggml"
 MY_PN="stable-diffusion.cpp"
 # upstream publishes master-NNN-sha snapshot tags (no semver); PV is snapshot N
-MY_TAG="master-${PV}-400a530"
+MY_TAG="master-${PV}-b3319c0"
 # ggml is a git submodule pin (leejet's patched ggml fork), not a release tag
-GGML_REV="1b15aef807daf06dd5b1818970f53a1f1855fc73"
+GGML_REV="e9e6fe2c4c460eb7e6293c512acd6df777b4a7ac"
 
 DESCRIPTION="Diffusion model (SD, Flux, Wan, ...) inference in pure C/C++"
 HOMEPAGE="https://github.com/leejet/stable-diffusion.cpp"
@@ -55,7 +55,7 @@ if [[ ${PV} = *9999* ]]; then
 	EGIT_SUBMODULES=( ggml )
 else
 	S="${WORKDIR}/${MY_PN}-${MY_TAG}"
-	KEYWORDS="amd64 ~arm64" 
+	KEYWORDS="~amd64 ~arm64"
 	SRC_URI="
 		${REPO}/archive/refs/tags/${MY_TAG}.tar.gz -> ${P}.tar.gz
 		${GGML_REPO}/archive/${GGML_REV}.tar.gz -> ${P}-ggml.tar.gz
@@ -165,7 +165,7 @@ src_configure() {
 		# build the bundled (patched) ggml; with system-ggml the CPU ISA
 		# set and the backends are selected by sci-ml/ggml's own USE flags.
 		# Never -march=native: the CPU ISA set is driven by CPU_FLAGS_X86,
-		# which replaces the old portage sci-misc/stable-diffusion-cpp/
+		# which replaces the old portage sci-ml/stable-diffusion-cpp/
 		# disable-fma-avx2-bmi2.patch (drop those flags to match it).
 		mycmakeargs+=(
 			-DGGML_NATIVE=OFF

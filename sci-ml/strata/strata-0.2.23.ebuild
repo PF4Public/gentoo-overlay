@@ -12,9 +12,9 @@ LLAMA_COMMIT="3cf03257f219afbe7334045ff7c6a06ac68c627d"
 # the commit the v${PV} tag points at; the desktop control staging needs it
 # (the tarball has no .git, so STRATA_COMMIT supplies it; the 9999 build
 # reads it from the .git instead)
-STRATA_TAG_COMMIT="b28ca95e3e6847f2d5e317994f253b66716deeaa"
+STRATA_TAG_COMMIT="4560d03793482ef367294cfbd86a4df8d5679e72"
 
-ROCM_VERSION="7.2" 
+ROCM_VERSION="7.2"
 
 # the desktop (app/desktop) tauri shell, from app/desktop/src-tauri/
 # Cargo.lock; the crates are not listed as distfiles but packed into the
@@ -503,13 +503,16 @@ EOF
 		# bundled nor OS or driver libraries. The toolkit's are allowed:
 		# RDEPEND (nvidia-cuda-toolkit) provides them and its lib dir is in
 		# the ldconfig cache
-		local allow_args=()
-		use cuda && allow_args=( --allow-lib libcublas.so.13 --allow-lib libcublasLt.so.13
+		# the engine also links the OpenMP runtime (libgomp, present with any
+		# GCC); allow it for every backend, the per-backend toolkit libs are
+		# appended below
+		local allow_args=( --allow-lib libgomp.so.1 )
+		use cuda && allow_args+=( --allow-lib libcublas.so.13 --allow-lib libcublasLt.so.13
 			--allow-lib libcudart.so.13 )
 		# the engine imports the ROCm HIP runtime and BLAS libraries; RDEPEND
 		# (hip, hipBLAS, hipBLASLt, rocBLAS) provides them and their lib dir is
 		# in the ldconfig cache
-		use hip && allow_args=( --allow-lib libamdhip64.so.7 --allow-lib libhipblas.so.3
+		use hip && allow_args+=( --allow-lib libamdhip64.so.7 --allow-lib libhipblas.so.3
 			--allow-lib libhipblaslt.so.1 --allow-lib librocblas.so.5 )
 
 		# the manifest (engine-component.json): strata hashes and verifies the
@@ -650,7 +653,7 @@ pkg_postinst() {
 	if ! use cuda && ! use hip; then
 		ewarn "No engine was built (enable the cuda or hip USE flag for an"
 		ewarn "NVIDIA / AMD GPU). The strata terminal is installed, but"
-		ewarn "'strata launch' needs an engine: re-emerge sci-misc/strata with"
+		ewarn "'strata launch' needs an engine: re-emerge sci-ml/strata with"
 		ewarn "[cuda] or [hip] to build one."
 	fi
 

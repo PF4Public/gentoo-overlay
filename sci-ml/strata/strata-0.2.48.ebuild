@@ -660,7 +660,7 @@ pkg_postinst() {
 	if ! use cuda && ! use hip; then
 		ewarn "No engine was built (enable the cuda or hip USE flag for an"
 		ewarn "NVIDIA / AMD GPU). The strata terminal is installed, but"
-		ewarn "'strata launch' needs an engine: re-emerge sci-misc/strata with"
+		ewarn "'strata launch' needs an engine: re-emerge sci-ml/strata with"
 		ewarn "[cuda] or [hip] to build one."
 	fi
 

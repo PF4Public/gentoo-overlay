@@ -4,12 +4,12 @@ on:
     branches:
     - master
     paths:
-    - 'sci-misc/whisper-cpp/*.ebuild'
-    - 'sci-misc/whisper-cpp/files/**'
+    - 'sci-ml/whisper-cpp/*.ebuild'
+    - 'sci-ml/whisper-cpp/files/**'
   pull_request:
     paths:
-    - 'sci-misc/whisper-cpp/*.ebuild'
-    - 'sci-misc/whisper-cpp/files/**'
+    - 'sci-ml/whisper-cpp/*.ebuild'
+    - 'sci-ml/whisper-cpp/files/**'
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          echo "ebuilds=$(ls sci-misc/whisper-cpp/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+          echo "ebuilds=$(ls sci-ml/whisper-cpp/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
 
       - name: Setup
         id: setup
@@ -66,7 +66,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/whisper-cpp
+          pkgdir: sci-ml/whisper-cpp
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -83,7 +83,7 @@ jobs:
         if: steps.atoms.outputs.atoms != ''
         uses: ./.github/actions/gentoo-setup
         with:
-          accept-keywords: sci-misc/whisper-cpp *
+          accept-keywords: sci-ml/whisper-cpp *
 
       - name: Build ${{ matrix.use || 'default' }}
         if: steps.atoms.outputs.atoms != ''
@@ -95,7 +95,7 @@ jobs:
           # bundled ggml (system-ggml is off)
           # the matrix variant's USE combination (the default variant sets none)
           if [[ -n "${{ matrix.use }}" ]]; then
-            docker exec gentoo bash -c 'mkdir -p /etc/portage/package.use && echo "sci-misc/whisper-cpp ${{ matrix.use }}" > /etc/portage/package.use/whisper-cpp'
+            docker exec gentoo bash -c 'mkdir -p /etc/portage/package.use && echo "sci-ml/whisper-cpp ${{ matrix.use }}" > /etc/portage/package.use/whisper-cpp'
           fi
           rc=0
           while IFS= read -r atom; do
@@ -142,7 +142,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/whisper-cpp
+          pkgdir: sci-ml/whisper-cpp
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -160,7 +160,7 @@ jobs:
         uses: ./.github/actions/gentoo-setup
         with:
           accept-keywords: |
-            sci-misc/whisper-cpp *
+            sci-ml/whisper-cpp *
 
       - name: Configure GPU archs
         if: steps.atoms.outputs.atoms != ''

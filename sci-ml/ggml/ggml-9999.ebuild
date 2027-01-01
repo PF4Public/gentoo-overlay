@@ -191,7 +191,7 @@ src_install() {
 
 	if use src; then
 		# the internal headers and sources, for packages that compile parts
-		# of ggml themselves (sci-misc/strata with system-ggml)
+		# of ggml themselves (sci-ml/strata with system-ggml)
 		insinto "/usr/$(get_libdir)/ggml-${PV}/ggml"
 		doins -r src include
 	fi

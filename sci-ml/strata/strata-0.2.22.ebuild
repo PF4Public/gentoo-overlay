@@ -12,9 +12,9 @@ LLAMA_COMMIT="3cf03257f219afbe7334045ff7c6a06ac68c627d"
 # the commit the v${PV} tag points at; the desktop control staging needs it
 # (the tarball has no .git, so STRATA_COMMIT supplies it; the 9999 build
 # reads it from the .git instead)
-STRATA_TAG_COMMIT="d2f096475817d4666c364c820b0ca830f751cfc5"
+STRATA_TAG_COMMIT="b28ca95e3e6847f2d5e317994f253b66716deeaa"
 
-ROCM_VERSION="7.2"
+ROCM_VERSION="7.2" 
 
 # the desktop (app/desktop) tauri shell, from app/desktop/src-tauri/
 # Cargo.lock; the crates are not listed as distfiles but packed into the
@@ -40,7 +40,7 @@ else
 		${CARGO_CRATE_URIS}
 		${REPO}/archive/refs/tags/v${PV}.tar.gz -> ${P}.tar.gz
 		${LLAMA_REPO}/archive/${LLAMA_COMMIT}.tar.gz -> ${P}-ggml-${LLAMA_COMMIT}.tar.gz
-		https://github.com/PF4Public/gentoo-overlay/releases/download/strata/${PV}/strata-desktop-${PV}-crates.tar.xz
+		https://github.com/PF4Public/gentoo-overlay/releases/download/strata/0.2.15/strata-desktop-0.2.15-crates.tar.xz -> strata-desktop-${PV}-crates.tar.xz
 	"
 	S="${WORKDIR}/Strata-${PV}"
 fi
@@ -248,13 +248,13 @@ src_prepare() {
 	# or bit-cast); upstream main still carries the bug
 	if use hip && grep -q "typedef __bf16 hb16 __attribute__((ext_vector_type(16)));" \
 		"${S}/engine/src/prefill/wmma_gemm.cu"; then
-		eapply "${FILESDIR}/wmma-bf16-r4.patch"
+		eapply "${FILESDIR}/wmma-bf16-r2.patch"
 	fi
 
 	# the ebuild provides updates: disable both the tauri app updater (no
 	# endpoints) and the engine feed (no default URL, so the control's
 	# update check finds no feed)
-	eapply "${FILESDIR}/strata-disable-updater-r1.patch"
+	eapply "${FILESDIR}/strata-disable-updater.patch"
 
 	# the engine version for the component folder name and the manifest
 	ENGINE_PV=$(sed -n 's/^[[:space:]]*project([^)]*VERSION[[:space:]]*\([0-9][0-9.]*\).*/\1/p' \
@@ -291,13 +291,6 @@ src_configure() {
 		# puts /usr/include ahead of the C++ standard headers and breaks
 		# gcc-16's #include_next <math.h> (#544)
 		-DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON
-		# the packager's ELF audit (tools/packaging/elf_check.py) refuses a
-		# binary whose RUNPATH/RPATH is not $ORIGIN-based (the build
-		# machine's toolkit dir would not exist on the target PC); the
-		# imported toolkit libs are in the ldconfig cache, so build with
-		# the install rpath from the start
-		-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
-		-DCMAKE_INSTALL_RPATH='$ORIGIN'
 	)
 	# portable: the AVX2-baseline ggml-cpu instead of the build host's
 	# -march=native; strata's own kernels are per-file and CPU-dispatched
@@ -510,16 +503,13 @@ EOF
 		# bundled nor OS or driver libraries. The toolkit's are allowed:
 		# RDEPEND (nvidia-cuda-toolkit) provides them and its lib dir is in
 		# the ldconfig cache
-		# the engine also links the OpenMP runtime (libgomp, present with any
-		# GCC); allow it for every backend, the per-backend toolkit libs are
-		# appended below
-		local allow_args=( --allow-lib libgomp.so.1 )
-		use cuda && allow_args+=( --allow-lib libcublas.so.13 --allow-lib libcublasLt.so.13
+		local allow_args=()
+		use cuda && allow_args=( --allow-lib libcublas.so.13 --allow-lib libcublasLt.so.13
 			--allow-lib libcudart.so.13 )
 		# the engine imports the ROCm HIP runtime and BLAS libraries; RDEPEND
 		# (hip, hipBLAS, hipBLASLt, rocBLAS) provides them and their lib dir is
 		# in the ldconfig cache
-		use hip && allow_args+=( --allow-lib libamdhip64.so.7 --allow-lib libhipblas.so.3
+		use hip && allow_args=( --allow-lib libamdhip64.so.7 --allow-lib libhipblas.so.3
 			--allow-lib libhipblaslt.so.1 --allow-lib librocblas.so.5 )
 
 		# the manifest (engine-component.json): strata hashes and verifies the
@@ -660,7 +650,7 @@ pkg_postinst() {
 	if ! use cuda && ! use hip; then
 		ewarn "No engine was built (enable the cuda or hip USE flag for an"
 		ewarn "NVIDIA / AMD GPU). The strata terminal is installed, but"
-		ewarn "'strata launch' needs an engine: re-emerge sci-misc/strata with"
+		ewarn "'strata launch' needs an engine: re-emerge sci-ml/strata with"
 		ewarn "[cuda] or [hip] to build one."
 	fi
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gentoo launcher for @WHAT@ (sci-misc/strata).
+# Gentoo launcher for @WHAT@ (sci-ml/strata).
 #
 # Strata keeps everything it writes in one per-user folder, $XDG_DATA_HOME/strata
 # (components/, install/, app-settings.json, shell-prefs.json, logs/), and it
@@ -24,12 +24,12 @@ fi
 syscomps="@SYSCOMPS@"
 store="$syscomps/engine"
 
-# the variable an older sci-misc/strata exported system-wide (/etc/env.d/90strata):
+# the variable an older sci-ml/strata exported system-wide (/etc/env.d/90strata):
 # still set in a session that predates the upgrade. It is the read-only store, so
 # nothing could be written there; Strata's default per-user store is used instead.
 case ${STRATA_COMPONENTS_DIR:-} in
 	"$syscomps"|"$syscomps"/)
-		echo "@NAME@: ignoring STRATA_COMPONENTS_DIR=$STRATA_COMPONENTS_DIR (the read-only system store, set by an older sci-misc/strata; log in again to clear it)" >&2
+		echo "@NAME@: ignoring STRATA_COMPONENTS_DIR=$STRATA_COMPONENTS_DIR (the read-only system store, set by an older sci-ml/strata; log in again to clear it)" >&2
 		unset STRATA_COMPONENTS_DIR
 		;;
 esac

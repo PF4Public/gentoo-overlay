@@ -12,7 +12,7 @@ LLAMA_COMMIT="3cf03257f219afbe7334045ff7c6a06ac68c627d"
 # the commit the v${PV} tag points at; the desktop control staging needs it
 # (the tarball has no .git, so STRATA_COMMIT supplies it; the 9999 build
 # reads it from the .git instead)
-STRATA_TAG_COMMIT="3a78c82f1db91b6caccec3d5a8b0a4a284372aa0"
+STRATA_TAG_COMMIT="d2f096475817d4666c364c820b0ca830f751cfc5"
 
 ROCM_VERSION="7.2"
 
@@ -35,12 +35,12 @@ if [[ ${PV} = *9999* ]]; then
 	inherit git-r3
 	EGIT_REPO_URI="${REPO}.git"
 else
-	KEYWORDS="~amd64"
+	KEYWORDS="amd64"
 	SRC_URI="
 		${CARGO_CRATE_URIS}
 		${REPO}/archive/refs/tags/v${PV}.tar.gz -> ${P}.tar.gz
 		${LLAMA_REPO}/archive/${LLAMA_COMMIT}.tar.gz -> ${P}-ggml-${LLAMA_COMMIT}.tar.gz
-		https://github.com/PF4Public/gentoo-overlay/releases/download/strata/0.2.15/strata-desktop-0.2.15-crates.tar.xz -> strata-desktop-${PV}-crates.tar.xz
+		https://github.com/PF4Public/gentoo-overlay/releases/download/strata/${PV}/strata-desktop-${PV}-crates.tar.xz
 	"
 	S="${WORKDIR}/Strata-${PV}"
 fi
@@ -660,7 +660,7 @@ pkg_postinst() {
 	if ! use cuda && ! use hip; then
 		ewarn "No engine was built (enable the cuda or hip USE flag for an"
 		ewarn "NVIDIA / AMD GPU). The strata terminal is installed, but"
-		ewarn "'strata launch' needs an engine: re-emerge sci-misc/strata with"
+		ewarn "'strata launch' needs an engine: re-emerge sci-ml/strata with"
 		ewarn "[cuda] or [hip] to build one."
 	fi
 

@@ -4,12 +4,12 @@ on:
     branches:
     - master
     paths:
-    - 'sci-misc/llama-cpp/*.ebuild'
-    - 'sci-misc/llama-cpp/files/**'
+    - 'sci-ml/llama-cpp/*.ebuild'
+    - 'sci-ml/llama-cpp/files/**'
   pull_request:
     paths:
-    - 'sci-misc/llama-cpp/*.ebuild'
-    - 'sci-misc/llama-cpp/files/**'
+    - 'sci-ml/llama-cpp/*.ebuild'
+    - 'sci-ml/llama-cpp/files/**'
   workflow_dispatch:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
-          echo "ebuilds=$(ls sci-misc/llama-cpp/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
+          echo "ebuilds=$(ls sci-ml/llama-cpp/*.ebuild | sort -V | tail -2 | tr '\n' ' ' | sed 's/ $//')" >> "$GITHUB_OUTPUT"
 
       - name: Setup
         id: setup
@@ -66,7 +66,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/llama-cpp
+          pkgdir: sci-ml/llama-cpp
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -83,7 +83,7 @@ jobs:
         if: steps.atoms.outputs.atoms != ''
         uses: ./.github/actions/gentoo-setup
         with:
-          accept-keywords: sci-misc/llama-cpp *
+          accept-keywords: sci-ml/llama-cpp *
 
       - name: Build ${{ matrix.use || 'default' }}
         if: steps.atoms.outputs.atoms != ''
@@ -95,7 +95,7 @@ jobs:
           # fully offline
           # the matrix variant's USE combination (the default variant sets none)
           if [[ -n "${{ matrix.use }}" ]]; then
-            docker exec gentoo bash -c 'mkdir -p /etc/portage/package.use && echo "sci-misc/llama-cpp ${{ matrix.use }}" > /etc/portage/package.use/llama-cpp'
+            docker exec gentoo bash -c 'mkdir -p /etc/portage/package.use && echo "sci-ml/llama-cpp ${{ matrix.use }}" > /etc/portage/package.use/llama-cpp'
           fi
           rc=0
           while IFS= read -r atom; do
@@ -142,7 +142,7 @@ jobs:
         id: atoms
         uses: ./.github/actions/resolve-atoms
         with:
-          pkgdir: sci-misc/llama-cpp
+          pkgdir: sci-ml/llama-cpp
           ebuilds: ${{ needs.filter.outputs.ebuilds }}
 
       - name: Free space
@@ -160,7 +160,7 @@ jobs:
         uses: ./.github/actions/gentoo-setup
         with:
           accept-keywords: |
-            sci-misc/llama-cpp *
+            sci-ml/llama-cpp *
 
       - name: Configure GPU archs
         if: steps.atoms.outputs.atoms != ''

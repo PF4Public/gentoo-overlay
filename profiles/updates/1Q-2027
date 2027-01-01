@@ -1,0 +1,7 @@
+move sci-misc/llama-cpp sci-ml/llama-cpp
+move sci-misc/strata sci-ml/strata
+move sci-misc/stable-diffusion-cpp sci-ml/stable-diffusion-cpp
+move sci-misc/transcribe-cpp sci-ml/transcribe-cpp
+move sci-misc/whisper-cpp sci-ml/whisper-cpp
+move www-apps/flaresolverr net-proxy/flaresolverr
+move dev-util/depot-tools dev-build/depot-tools
