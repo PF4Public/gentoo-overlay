@@ -201,3 +201,93 @@ jobs:
         uses: ./.github/actions/deps-save
         with:
           prefix: ci
+
+  # the v2 ebuilds gate the X11 / Wayland runtime libraries behind the X
+  # and wayland USE flags (both default-off, enabled by the profile), so
+  # each flag is exercised on its own (one on, the other off); both-on is
+  # just their union and both-off is the default the main build already
+  # covers. This only runs when a 2.x ebuild is in the resolved set (the
+  # 1.x line has neither flag)
+  ebuild-v2:
+    needs: [filter, build]
+    if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true' && contains(needs.filter.outputs.ebuilds, 'opencode-2.')
+    runs-on: ubuntu-latest
+    # the Rune desktop is a ~340-crate Rust workspace (thin-LTO) plus the
+    # bun CLI; each leg rebuilds it from scratch under a different USE set
+    timeout-minutes: 240
+    continue-on-error: ${{ matrix.experimental || false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - use: 'X -wayland'
+            experimental: true
+          - use: '-X wayland'
+            experimental: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve atoms
+        id: atoms
+        uses: ./.github/actions/resolve-atoms
+        with:
+          pkgdir: dev-util/opencode
+          ebuilds: ${{ needs.filter.outputs.ebuilds }}
+
+      - name: Free space
+        if: steps.atoms.outputs.atoms != ''
+        uses: ./.github/actions/free-space
+
+      - name: Restore deps
+        if: steps.atoms.outputs.atoms != ''
+        uses: ./.github/actions/deps-restore
+        with:
+          prefix: ci
+
+      - name: Gentoo setup
+        if: steps.atoms.outputs.atoms != ''
+        uses: ./.github/actions/gentoo-setup
+        with:
+          accept-keywords: |
+            dev-util/opencode *
+
+      - name: Apply USE flags
+        if: steps.atoms.outputs.atoms != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          # package.use may be a directory of drop-ins; append to a drop-in in that case
+          docker exec -e USE="${{ matrix.use }}" -e ATOMS="${{ steps.atoms.outputs.atoms }}" gentoo \
+            bash -c 'f=/etc/portage/package.use; [[ -d "$f" ]] && f="$f/ci-build.conf"; printf "%s\n" "$ATOMS" | while IFS= read -r a; do [[ -n "$a" ]] && printf "%s %s\n" "$a" "$USE" >> "$f"; done; tail -n 5 "$f"'
+
+      - name: Build
+        if: steps.atoms.outputs.atoms != ''
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          while IFS= read -r atom; do
+            [[ -n "$atom" ]] || continue
+            echo "building: $atom"
+            docker exec gentoo \
+              emerge --getbinpkg --buildpkg-exclude "$atom" \
+              --autounmask --autounmask-write --autounmask-continue -v1 \
+              "$atom" 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
+            if [[ $rc -ne 0 ]]; then
+              echo "build failed for $atom (rc=${rc})" >&2
+              tail -80 build.log
+              exit 1
+            fi
+          done <<< "${{ steps.atoms.outputs.atoms }}"
+          echo "build succeeded"
+
+      - name: Save deps
+        if: always() && steps.atoms.outputs.atoms != ''
+        continue-on-error: true
+        uses: ./.github/actions/deps-save
+        with:
+          prefix: ci
