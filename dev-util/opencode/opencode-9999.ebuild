@@ -5,7 +5,7 @@ EAPI=8
 
 RUST_MIN_VER="1.99"
 
-inherit cargo desktop multiprocessing xdg-utils
+inherit cargo desktop multiprocessing shell-completion xdg-utils
 
 DESCRIPTION="The open source AI coding agent"
 HOMEPAGE="https://github.com/anomalyco/opencode"
@@ -103,16 +103,14 @@ src_unpack() {
 	# local directory source, but this package resolves the in-tree
 	# Cargo.lock (including the git-sourced Rune crates) against crates.io
 	# and GitHub at build time (RESTRICT network-sandbox), so replace the
-	# generated config with a minimal online one (the way dev-util/kuna
-	# does).
+	# generated config with the minimal online one from files/ (the way
+	# dev-util/kuna does), stamping in the parallelism makeopts_jobs asks
+	# for.
 	cargo_gen_config
 
 	mkdir -p "${ECARGO_HOME}" || die
-	cat > "${ECARGO_HOME}/config.toml" <<- _EOF_ || die
-	[build]
-	jobs = $(makeopts_jobs)
-	incremental = false
-	_EOF_
+	sed -e "s/@JOBS@/$(makeopts_jobs)/" \
+		"${FILESDIR}/cargo-config.toml" > "${ECARGO_HOME}/config.toml" || die
 }
 
 src_configure() {
@@ -146,11 +144,11 @@ src_compile() {
 	popd > /dev/null || die
 
 	pushd "${S}/packages/cli" > /dev/null || die
-	local -x OPENCODE_DISABLE_MODELS_FETCH=1
 	if [[ ${PV} != *9999* ]]; then
 		local -x OPENCODE_VERSION="${PV}"
 		local -x OPENCODE_CHANNEL='prod'
 	fi
+	einfo "Building CLI"
 	bun --bun ./script/build.ts --single --baseline --skip-install --skip-ripgrep --skip-web-ui || die
 	popd > /dev/null || die
 
@@ -169,6 +167,7 @@ src_compile() {
 	local -x CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 
 	pushd "${S}/packages/desktop" > /dev/null || die
+	einfo "Building desktop"
 	cargo_src_compile -p opencode-desktop
 	popd > /dev/null || die
 }
@@ -181,6 +180,18 @@ src_install() {
 	exeinto "/usr/$(get_libdir)/opencode"
 	doexe "${cli_bins[0]}"
 	dosym "../$(get_libdir)/opencode/opencode" /usr/bin/opencode
+
+	# Shell completions: v2 dropped the `completion` subcommand, so the
+	# CLI emits them through the global --completions flag (bash, zsh,
+	# fish; sh emits the bash script). Run the freshly built binary to
+	# generate them.
+	local cli="${ED}/usr/$(get_libdir)/opencode/opencode"
+	"${cli}" --completions bash > "${T}/opencode.bash" || die
+	"${cli}" --completions zsh > "${T}/_opencode" || die
+	"${cli}" --completions fish > "${T}/opencode.fish" || die
+	newbashcomp "${T}/opencode.bash" opencode
+	newzshcomp "${T}/_opencode" _opencode
+	newfishcomp "${T}/opencode.fish" opencode.fish
 
 	# --- desktop ---
 	dobin "${S}/packages/desktop/target/$(usex debug debug release)/opencode-desktop"
