@@ -1,0 +1,17 @@
+#!/bin/bash
+
+name=@ELECTRON@
+flags_file="${XDG_CONFIG_HOME:-$HOME/.config}/${name}-flags.conf"
+
+declare -a flags
+
+if [[ -f "${flags_file}" ]]; then
+    mapfile -t < "${flags_file}"
+fi
+
+for line in "${MAPFILE[@]}"; do
+    if [[ ! "${line}" =~ ^[[:space:]]*#.* ]]; then
+        flags+=("${line}")
+    fi
+done
+ELECTRON_FORCE_IS_PACKAGED=1 "@ELECTRON_BIN@" --require "@MYDIR@/resources-path-override.cjs" @MYDIR@/app.asar "${flags[@]}" "$@"

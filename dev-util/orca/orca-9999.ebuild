@@ -306,15 +306,8 @@ src_install() {
 	# Pin process.resourcesPath to the install dir at runtime; see the file.
 	doins "${FILESDIR}/resources-path-override.cjs" || die
 
-	# doins strips exec bits, so restore the ones electron-builder's afterPack
-	# hooks set in dist/ (chmodUnixCliLaunchers, the agent-browser chmod,
-	# placeAppImageNodeRuntime). fperms is relative to the image root, so
-	# include ${mydir}.
 	local arch
 	[[ ${CHOST} == *aarch64* ]] && arch=arm64 || arch=x64
-	fperms 0755 "${mydir}/bin/orca-ide" || die
-	fperms 0755 "${mydir}/agent-browser-linux-${arch}" || die
-	fperms 0755 "${mydir}/node-runtime/bin/node" || die
 
 	# The app resolves rg as <resourcesPath>/ripgrep/<os>-<arch>/rg and never
 	# falls back to a PATH rg in a packaged install, so the bundled
@@ -322,40 +315,49 @@ src_install() {
 	rm -rf "${ED}${mydir}/ripgrep" || die
 	local rgshim="${ED}${mydir}/ripgrep/linux-${arch}/rg"
 	mkdir -p "$(dirname "${rgshim}")" || die
-	printf '#!/bin/sh\nexec /usr/bin/rg "$@"\n' > "${rgshim}" || die
-	fperms 0755 "${mydir}/ripgrep/linux-${arch}/rg"
-
-	# The Wayland helper is staged via extraResources into resources/bin; make
-	# sure it is executable (upstream's finalize hook would have chmod'd it).
-	if use wayland; then
-		fperms 0755 "${mydir}/bin/orca-wayland-clipboard" || die
-	fi
-
-	# The journal-file-lock helper is likewise staged via extraResources into
-	# resources/bin; doins strips the exec bit, so restore it.
-	fperms 0755 "${mydir}/bin/journal-file-lock" || die
-
-	# The terminal-host helper is staged the same way (built natively in
-	# src_compile); restore its exec bit as well.
-	fperms 0755 "${mydir}/bin/orca-terminal-host" || die
-
-	# provider-exec is the process supervisor every POSIX provider CLI (the
-	# ACP agents) launches through — there is no fallback launcher, so without
-	# an executable copy no agent can start. pnpm's postinstall step (and the
-	# electron-vite build) compile it into native/provider-exec/.build/, and
-	# electron-builder stages it into resources/bin; doins strips the exec
-	# bit, so restore it.
-	fperms 0755 "${mydir}/bin/orca-provider-exec" || die
+	cp "${FILESDIR}/ripgrep-shim" "${rgshim}" || die
 
 	# Launcher: run the app.asar with the selected system electron slot,
-	# forwarding user flags from ~/.config/orca-flags.conf.
+	# forwarding user flags from ~/.config/orca-flags.conf. The template
+	# carries the whole script (flags reader + exec line) with the @ELECTRON@,
+	# @ELECTRON_BIN@ and @MYDIR@ placeholders; one sed renders them into the
+	# install destination — substitution and placement in a single command. The
+	# template also adds the #!/bin/bash shebang the assembled script never had
+	# (the reader needs bash for mapfile; direct execution previously relied on
+	# the ENOEXEC shell fallback).
 	local launcher="${mydir}/orca-ide"
-	cp "${FILESDIR}/read_flags_file" "${ED}${launcher}" || die
-	sed -i "s|@ELECTRON@|orca|" "${ED}${launcher}" || die
-	echo "ELECTRON_FORCE_IS_PACKAGED=1 \"/usr/$(get_libdir)/electron-${ELECTRON_SLOT}/electron\" \
---require \"${mydir}/resources-path-override.cjs\" ${mydir}/app.asar \"\${flags[@]}\" \"\$@\"" >> "${ED}${launcher}"
-	fperms 0755 "${launcher}"
+	sed -e "s|@ELECTRON@|orca|g" \
+		-e "s|@ELECTRON_BIN@|/usr/$(get_libdir)/electron-${ELECTRON_SLOT}/electron|g" \
+		-e "s|@MYDIR@|${mydir}|g" \
+		"${FILESDIR}/orca-ide-launcher" > "${ED}${launcher}" || die
 	dosym "../$(get_libdir)/orca/orca-ide" /usr/bin/orca-ide
+
+	# One pass for every exec-bit restoration. doins strips the bits electron-
+	# builder's afterPack hooks set in dist/ (chmodUnixCliLaunchers, the
+	# agent-browser chmod, placeAppImageNodeRuntime) and that the native
+	# helpers carry (journal-file-lock, orca-terminal-host — built natively in
+	# src_compile — and provider-exec, the process supervisor every POSIX
+	# provider CLI launches through; with no fallback launcher, a non-
+	# executable copy means no agent can start). The two scripts staged from
+	# files/ ship non-executable there (the ripgrep shim, the launcher
+	# template). The Wayland helper joins only with the flag (the upstream
+	# finalize hook would have chmod'd it). fperms is relative to the image
+	# root, so include ${mydir}.
+	local -a execs=(
+		"${mydir}/bin/orca-ide"
+		"${mydir}/agent-browser-linux-${arch}"
+		"${mydir}/node-runtime/bin/node"
+		"${mydir}/bin/journal-file-lock"
+		"${mydir}/bin/orca-terminal-host"
+		"${mydir}/bin/orca-provider-exec"
+		"${mydir}/ripgrep/linux-${arch}/rg"
+		"${launcher}"
+	)
+	use wayland && execs+=( "${mydir}/bin/orca-wayland-clipboard" )
+	local myexe
+	for myexe in "${execs[@]}"; do
+		fperms 0755 "${myexe}" || die
+	done
 
 	# bin/orca-ide (the CLI the app's CliInstaller shim execs) resolves the
 	# electron runtime by probing the parent of the install dir for an
