@@ -105,83 +105,15 @@ jobs:
         with:
           prefix: ci
 
-  desktop:
-    needs: [filter, default]
-    if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true'
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    # webkit-gtk (the desktop's last dep, built from source) is ~4h cold;
-    # 360 is the GH Actions per-job maximum
-    timeout-minutes: 360
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Resolve atoms
-        id: atoms
-        uses: ./.github/actions/resolve-atoms
-        with:
-          pkgdir: sci-misc/strata
-          ebuilds: ${{ needs.filter.outputs.ebuilds }}
-
-      - name: Free space
-        if: steps.atoms.outputs.atoms != ''
-        uses: ./.github/actions/free-space
-
-      - name: Restore deps
-        if: steps.atoms.outputs.atoms != ''
-        uses: ./.github/actions/deps-restore
-        with:
-          prefix: ci
-
-      - name: Gentoo setup
-        if: steps.atoms.outputs.atoms != ''
-        uses: ./.github/actions/gentoo-setup
-        with:
-          accept-keywords: sci-misc/strata *
-
-      - name: Build (desktop)
-        if: steps.atoms.outputs.atoms != ''
-        shell: bash
-        run: |
-          set -uo pipefail
-          docker exec gentoo bash -c \
-            'echo "sci-misc/strata desktop build-online" > /etc/portage/package.use/strata'
-          rc=0
-          while IFS= read -r atom; do
-            [[ -n "$atom" ]] || continue
-            echo "building: $atom"
-            # the binhost carries webkit-gtk but with a USE set that does not
-            # match the desktop profile's, so emerge ignores the binpkg and
-            # compiles webkit-gtk from source (~5.6h, past the 360-min cap);
-            # --binpkg-respect-use=n uses it anyway (implies --autounmask-use=n)
-            docker exec gentoo \
-              emerge --getbinpkg --buildpkg-exclude "$atom" \
-              --autounmask --autounmask-write --autounmask-continue \
-              --binpkg-respect-use=n -v1 \
-              "$atom" 2>&1 | tee -a build.log || rc=${PIPESTATUS[0]}
-            if [[ $rc -ne 0 ]]; then
-              echo "build failed for $atom (rc=${rc})" >&2
-              tail -80 build.log
-              exit 1
-            fi
-          done <<< "${{ steps.atoms.outputs.atoms }}"
-          echo "build succeeded"
-
-      - name: Save deps
-        if: always() && steps.atoms.outputs.atoms != ''
-        continue-on-error: true
-        uses: ./.github/actions/deps-save
-        with:
-          prefix: ci
-
-  # the GPU engine variants (cuda / hip). default + desktop build the CPU engine
-  # only, so a GPU-only break (a kernel that compiles under cuda/hip but not the
+  # the GPU engine variants (cuda / hip). default builds the CPU engine only,
+  # so a GPU-only break (a kernel that compiles under cuda/hip but not the
   # CPU path) is caught only here. The toolkits are ~amd64, so the throwaway
   # chroot accepts testing for them; a separate deps cache (ci-gpu) keeps that
-  # testing toolchain out of the stable ci cache shared by default + desktop.
+  # testing toolchain out of the stable ci cache of the default job. There is
+  # no desktop job: the tauri app's webkit-gtk dep has no USE-matching binpkg
+  # on the binhost, so it builds cold (~5.6h+, past the 360-min per-job
+  # maximum), and forcing the mismatched binpkg in pulls the +keyring chain,
+  # whose 32-bit leg the throwaway chroot cannot compile.
   gpu:
     needs: filter
     if: github.repository == 'PF4Public/gentoo-overlay' && needs.filter.outputs.build == 'true'
