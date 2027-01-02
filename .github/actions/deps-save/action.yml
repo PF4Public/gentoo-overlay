@@ -7,7 +7,9 @@ description: >-
   name meta artifact is a pointer (generation + sha256) uploaded last; the
   restore side follows it to exactly one coherent set. Superseded sets from
   other runs are deleted only after the pointer moved, and never while their
-  run is still in progress.
+  run is still in progress; same-run artifacts are never deleted here -
+  parallel sibling jobs of the same run may still be uploading or verifying
+  their own sets (run 53213263941) - and go with the run's artifact retention.
 
 inputs:
   prefix:
@@ -328,15 +330,21 @@ runs:
         retention-days: ${{ inputs.retention }}
         overwrite: true
 
-    # drop every deps chunk set superseded by this pointer move: older
-    # generations of this run (its jobs are sequential, so none is live) and
-    # the sets of finished other runs; runs last so a pack/upload failure
-    # above leaves the previous set in place, and sets of still in-progress
-    # runs are kept (their jobs may still restore them)
+    # drop every deps chunk set superseded by this pointer move: the sets of
+    # finished other runs; runs last so a pack/upload failure above leaves the
+    # previous set in place, and sets of still in-progress runs are kept (their
+    # jobs may still restore them).
+    #
+    # Same-run artifacts are NEVER deleted here (run 53213263941): the guard
+    # used to skip only the CURRENT generation and delete every other
+    # same-run one, but sibling jobs of a run can run in parallel - a fast job
+    # deleting a sibling's in-flight chunk uploads made that sibling's own
+    # "Verify deps chunks" poll its deleted chunks and fail. The old
+    # same-run generations therefore go with the run's artifacts retention
+    # instead of being swept eagerly.
     - name: Delete superseded deps artifacts
       env:
         GH_TOKEN: ${{ github.token }}
-        GEN: ${{ steps.pack.outputs.gen }}
       if: steps.pack.outputs.has-deps == 'true'
       shell: bash
       run: |
@@ -351,11 +359,13 @@ runs:
           for row in "${rows[@]}"; do
             IFS=$'\t' read -r id name runid <<< "$row"
             [[ "$name" == "${p}-deps-"* && "$name" != "${p}-deps-meta" ]] || continue
-            gen="${name#"${p}-deps-"}"
-            gen="${gen%-[0-9][0-9]}"
             if [[ "$runid" == "${GITHUB_RUN_ID}" ]]; then
-              # an earlier job of this run saved it
-              [[ "$gen" == "$GEN" ]] && continue
+              # same run: skip ALL same-run artifacts - a parallel sibling job
+              # may still be uploading or verifying its own set (run
+              # 53213263941), and its gen is not distinguishable from a truly
+              # superseded same-run one here. Same-run leftovers go with the
+              # run's artifacts retention instead
+              continue
             else
               if [[ -z "${live[$runid]+x}" ]]; then
                 status=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${runid}" --jq '.status' 2>/dev/null || echo unknown)
